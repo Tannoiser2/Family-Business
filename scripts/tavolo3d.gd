@@ -1,10 +1,11 @@
 class_name Tavolo3D
 extends SubViewportContainer
 ## Il tavolo in 3D: il Muro di mattoni, la Lista nera schierata contro il Muro, le famiglie con le loro
-## miniature (fisse, con il loro orientamento: niente cartonati girati verso la camera), la fossa dei morti.
+## miniature (fisse, con il loro orientamento: niente cartonati girati verso la camera); al posto di ogni morto
+## una lapide nella zona della sua famiglia.
 ## Quando un mafioso muore arriva il sicario (personaggio animato con rig Mixamo): contro il Muro falcia
 ## con il mitra (PPSh, animazione «Firing Rifle»), per l'Esecuzione spara un colpo di pistola (M1911);
-## la vittima viene colpita, cade in avanti e finisce nella fossa.
+## la vittima viene colpita e cade in avanti; poi sparisce e al suo posto nella famiglia sorge una lapide.
 ## Mouse: trascina = sposta, tasto destro = ruota e inclina, rotella = zoom.
 ## iPad: un dito sposta, due dita zoom, rotazione nel verso delle dita e inclinazione.
 
@@ -25,6 +26,9 @@ var pos_casa := {}           # id -> Vector3 (posto nella famiglia)
 var basi := {}               # g -> Node3D
 var stato_vis := {}          # id -> stato mostrato (0 libero, 1 lista, 2 morto)
 var morti_n := 0
+var tombe := {}               # id -> lapide al posto del mafioso morto
+var modello_tomba: Node3D
+const ALTEZZA_TOMBA := 0.78
 var coda: Array = []         # animazioni in attesa
 var anim_t := 0.0
 var anim_cur := {}
@@ -181,27 +185,6 @@ func _costruisci_tavolo() -> void:
 	tit.rotation_degrees = Vector3(-90, 0, 0)
 	tit.position = Vector3(-0.3, 0.01, MURO_Z + 2.85)
 	mondo.add_child(tit)
-	# la fossa
-	var fossa := MeshInstance3D.new()
-	var fm := PlaneMesh.new()
-	fm.size = Vector2(3.0, 2.1)
-	fossa.mesh = fm
-	var mf := StandardMaterial3D.new()
-	mf.albedo_texture = load("res://assets/img/tavolo/fossa.webp")
-	mf.roughness = 1.0
-	fossa.material_override = mf
-	fossa.position = FOSSA + Vector3(0, 0.005, 0)
-	mondo.add_child(fossa)
-	var rip := MeshInstance3D.new()
-	var rm := QuadMesh.new()
-	rm.size = Vector2(1.1, 0.53)
-	rip.mesh = rm
-	var mr := StandardMaterial3D.new()
-	mr.albedo_texture = load("res://assets/img/tavolo/rip.webp")
-	rip.material_override = mr
-	rip.rotation_degrees = Vector3(-90, 0, 0)
-	rip.position = FOSSA + Vector3(0, 0.01, 1.4)
-	mondo.add_child(rip)
 	segni_lista = Node3D.new()
 	mondo.add_child(segni_lista)
 	# luce rossa sulla Lista durante la guerra
@@ -243,6 +226,7 @@ func _carica_modelli() -> void:
 			if sc:
 				modelli[n] = sc
 	_carica_sicario()
+	modello_tomba = _glb("tomba")
 
 func _glb(nome: String) -> Node3D:
 	var p := "res://assets/modelli/%s.modello" % nome
@@ -382,6 +366,9 @@ func _ricostruisci() -> void:
 	for e in etichette:
 		e.queue_free()
 	etichette = []
+	for id in tombe:
+		tombe[id].queue_free()
+	tombe = {}
 	mini = {}
 	pos_casa = {}
 	basi = {}
@@ -517,17 +504,47 @@ func _segni(n: int) -> void:
 		l.position = _pos_lista(i) + Vector3(0, 0.012, 0.38)
 		segni_lista.add_child(l)
 
+## il morto sparisce e al suo posto, nella zona della famiglia, sorge una lapide
 func _metti_in_fossa(id: int, subito: bool) -> void:
 	var m: Node3D = mini[id]
-	var dove := _pos_fossa(morti_n)
-	morti_n += 1
+	var t := _tomba(id)
 	if subito or veloce:
-		m.position = dove
-		m.rotation = Vector3(PI / 2, PI / 2, 0)
+		m.visible = false
+		if t:
+			t.position = pos_casa[id]
+			t.scale = Vector3.ONE * ALTEZZA_TOMBA
 		return
 	var tw := m.create_tween()
-	tw.tween_property(m, "position", dove, 0.6).set_trans(Tween.TRANS_SINE)
-	tw.parallel().tween_property(m, "rotation", Vector3(PI / 2, PI / 2, 0), 0.6)
+	tw.tween_property(m, "scale", Vector3(1, 0.05, 1), 0.45).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+	tw.tween_callback(func():
+		m.visible = false
+		m.scale = Vector3.ONE)
+	if t:
+		t.position = pos_casa[id] - Vector3(0, ALTEZZA_TOMBA, 0)
+		t.scale = Vector3.ONE * ALTEZZA_TOMBA
+		var tt := t.create_tween()
+		tt.tween_interval(0.35)
+		tt.tween_property(t, "position", pos_casa[id], 0.7).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+func _tomba(id: int) -> Node3D:
+	if tombe.has(id):
+		return tombe[id]
+	var t: Node3D
+	if modello_tomba:
+		t = modello_tomba.duplicate()
+	else:
+		t = Node3D.new()
+		var b := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(0.7, 1.0, 0.2)
+		b.mesh = bm
+		b.position.y = 0.5
+		b.material_override = _mat(Color(0.5, 0.5, 0.5))
+		t.add_child(b)
+	t.rotation.y = _rot_casa(id)
+	mondo.add_child(t)
+	tombe[id] = t
+	return t
 
 # ---------------------------------------------------------------- sparatoria
 func _process(d: float) -> void:

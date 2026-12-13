@@ -18,8 +18,8 @@ Si gioca nel browser: <https://tannoiser2.github.io/Family-Business/> (e nella l
 - **Carte originali** dal modulo TTS, con i titoli rifatti in italiano nello stile originale
   (`tools/prepara_carte.py`); i nomi dei mafiosi restano quelli veri.
 - **Tavolo 3D rotondo**: il Muro di mattoni, la Lista nera schierata contro il Muro con i numeri, le famiglie con le
-  miniature Meshy (un modello per famiglia, basette del colore della famiglia), la fossa con i morti sdraiati al centro del tavolo.
-  Quando un mafioso muore arriva il sicario animato (rig Mixamo, animazioni di Ambush ritargettate da posa a T a posa ad A): contro il Muro falcia con il mitra PPSh, per l'Esecuzione spara con la pistola M1911; la vittima sobbalza, cade in avanti e finisce nella fossa (`tools/converti_sicario.gd`).
+  miniature Meshy (un modello per famiglia, basette del colore della famiglia), una lapide al posto di ogni morto nella zona della sua famiglia.
+  Quando un mafioso muore arriva il sicario animato (rig Mixamo, animazioni di Ambush ritargettate da posa a T a posa ad A): contro il Muro falcia con il mitra PPSh, per l'Esecuzione spara con la pistola M1911; la vittima sobbalza, cade in avanti e al suo posto sorge la lapide (`tools/converti_sicario.gd`).
   Pezzi fermi con il loro orientamento, luce morbida. **Vista 2D** con le carte della Lista in fila.
   Mouse: trascina, rotella, tasto destro per ruotare/inclinare. iPad: un dito sposta, due dita zoom, rotazione
   nel verso delle dita e inclinazione.
