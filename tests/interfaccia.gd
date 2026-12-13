@@ -63,6 +63,7 @@ func _process(_d):
 			"risposta":
 				main._tocca_carta(m["c"])
 			"scarta":
+				main.sel_carta = ""
 				main._tocca_carta(m["c"])
 				main._manda({"t": "scarta", "g": main.vista, "c": m["c"]})
 			"gioca":

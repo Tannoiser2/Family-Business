@@ -262,7 +262,7 @@ function pannello() {
   const s = S();
   if (s.fase === 'fine') return '<div class="testo">Partita finita: guarda la TV.</div>';
   if (!sel) {
-    if (toccaAMe()) return '<div class="testo">Tocca una carta per giocarla o scartarla.</div>';
+    if (toccaAMe()) return '<div class="testo">Tocca una carta: si alza. Toccala di nuovo per giocarla (o tocca la famiglia bersaglio).</div>';
     return '<div class="testo grigio">Le tue carte restano segrete. Quando qualcuno gioca una carta che puoi fermare, il telefono vibra.</div>';
   }
   const [titolo, testo] = CARTE[sel] || [sel, ''];
@@ -270,16 +270,16 @@ function pannello() {
   if (toccaAMe() && !inviato) {
     const op = priv.op?.[sel];
     if (op && (sel === 'DGI' || sel === 'VEN')) {
-      b = `<button class="bottone rosso" data-az="gioca">Gioca (ordine auto)</button><button class="bottone rosso" data-az="ordina">Scegli l'ordine</button>`;
+      b = `<button class="bottone" data-az="ordina">Scegli tu l'ordine</button>`;
     } else if (op && BERSAGLIO.includes(sel)) {
       // tocca la famiglia: è già la conferma
       return `<div class="testo"><b>${esc(titolo)}</b>: ${esc(testo)}</div><div class="testo">Tocca la famiglia${sel === 'BUS' ? ' da liberare' : ' bersaglio'}:</div><div class="famb-riga">${op.map((o) => `<button class="bottone famb" style="border-color:${colG(o.b)}" data-az="b" data-v="${o.b}">${esc(nomeG(o.b))}<small>${vivi(o.b)} vivi</small></button>`).join('')}</div><div class="bottoni"><button class="bottone" data-az="scarta">Scarta</button></div>`;
-    } else if (op) {
-      b = `<button class="bottone rosso" data-az="gioca">Gioca</button>`;
     }
     b += `<button class="bottone" data-az="scarta">Scarta</button>`;
   }
-  return `<div class="testo"><b>${esc(titolo)}</b>: ${esc(testo)}</div><div class="bottoni">${b}</div>`;
+  const op = toccaAMe() && priv.op?.[sel];
+  const aiuto = op && op.length ? '<div class="testo oro">Tocca di nuovo la carta per giocarla.</div>' : '';
+  return `<div class="testo"><b>${esc(titolo)}</b>: ${esc(testo)}</div>${aiuto}<div class="bottoni">${b}</div>`;
 }
 
 function finestraRisposta() {
@@ -329,7 +329,14 @@ function finestraScelta() {
 function toccaCarta(c) {
   if (devoRispondere() && !inviato && priv.risp.includes(c)) return manda({ t: 'risposta', c });
   suona('tocca');
-  sel = sel === c ? '' : c;
+  // secondo tocco sulla carta alzata: la si gioca
+  if (sel === c && toccaAMe() && !inviato) {
+    const op = priv.op?.[c];
+    if (op && op.length && !BERSAGLIO.includes(c)) return gioca(false);
+    if (op && op.length === 1 && BERSAGLIO.includes(c) && c !== 'BUS') return manda({ t: 'gioca', c, b: op[0].b });
+    return;
+  }
+  sel = c;
   scelta = null;
   disegna();
 }

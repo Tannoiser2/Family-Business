@@ -36,7 +36,7 @@ var freccia_giro := 0.0
 var freccia_chiave := ""
 var tempo_f := -1.0
 const FRECCIA_C := Vector3(0, 0.017, 0.6)
-const FRECCIA_R := 2.97
+const FRECCIA_R := 2.88
 # carte giocate che volano sul tavolo
 var carta_cur := {}            # {n, mat, g, b, alto (punto sopra il bersaglio), fase vola/aleggia/effetto/annullata, t, esito}
 var carta_risp := {}
@@ -636,7 +636,7 @@ func _scritte_famiglia(g: int, f: int, t: Transform3D, col: Color) -> void:
 	etichette.append(nome)
 	if foto.has(g):
 		var disco := _disco_foto(foto[g], col)
-		disco.transform = Transform3D(Basis(dx, Vector3.UP, -verso_c), t * Vector3(0, 0.02, 2.2))
+		disco.transform = Transform3D(Basis(dx, Vector3.UP, -verso_c), t * Vector3(0, 0.02, 2.45))
 		mondo.add_child(disco)
 		etichette.append(disco)
 
@@ -942,18 +942,27 @@ func _aggiorna_freccia() -> void:
 	var dd := fposmod(a1 - a0, TAU)
 	if int(S["n"]) == 2:
 		dd = wrapf(a1 - a0, -PI, PI)
-	# un po' di margine: la freccia parte dal nome di chi agisce e arriva al nome del prossimo
-	var marg := 0.55 / FRECCIA_R
-	freccia_da = a0 + signf(dd) * marg
-	freccia_giro = dd - signf(dd) * marg * 2.0
-	freccia.mesh = _nastro(freccia_da, freccia_giro, 0.16, true)
+	# la freccia sta proprio davanti a chi è di turno e punta verso il prossimo
+	var giro := signf(dd) * 1.9 / FRECCIA_R
 	freccia.visible = true
+	var mf: StandardMaterial3D = freccia.material_override
+	if not nuova:
+		_metti_freccia(a0, giro)
+		return
+	# cambio di turno: la freccia scivola lungo il tavolo fino al nuovo giocatore
+	var da_centro := freccia_da + freccia_giro / 2.0
+	var verso := wrapf(a0 - da_centro, -PI, PI)
+	if int(S["n"]) > 2 and signf(verso) != signf(giro) and absf(verso) > 0.01:
+		verso += TAU * signf(giro)
+	var tw := freccia.create_tween()
+	tw.tween_method(func(k: float): _metti_freccia(da_centro + verso * k, giro), 0.0, 1.0, 0.7).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	mf.albedo_color.a = 1.0
+
+func _metti_freccia(centro: float, giro: float) -> void:
+	freccia_da = centro - giro / 2.0
+	freccia_giro = giro
+	freccia.mesh = _nastro(freccia_da, freccia_giro, 0.2, true)
 	_disegna_tempo()
-	if nuova:
-		var mf: StandardMaterial3D = freccia.material_override
-		mf.albedo_color.a = 0.0
-		var tw := freccia.create_tween()
-		tw.tween_property(mf, "albedo_color:a", 1.0, 0.45)
 
 ## nastro piatto ad arco sul tavolo (da un angolo, per un giro), con la punta in fondo
 func _nastro(da: float, giro: float, larg: float, punta: bool) -> ArrayMesh:

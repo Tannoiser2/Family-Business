@@ -87,3 +87,6 @@ b { font-family: 'BarlowB'; font-weight: normal; }
 .tempo > div { height: 100%; background: var(--oro); width: 100%; }
 .tempo.poco > div { background: #e0503c; }
 .famb-riga { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+
+.testo.oro { color: var(--oro2); }
+.carta.sel { transform: translateY(-12px); }

@@ -64,7 +64,7 @@ var rng := RandomNumberGenerator.new()
 var da_adattare := false
 var ultimo_testo := ""         # l'ultima cosa successa, scritta in chiaro nella barra in alto
 var attendi := false           # dopo una mossa del computer si aspetta il tasto Avanti
-var passo_passo := true        # impostazione: Avanti a ogni mossa del computer
+var passo_passo := false       # (tolto) niente tasto Avanti: il gioco scorre da solo
 var nreg_visti := 0
 var dim_tavolo := Vector2.ZERO
 
@@ -117,7 +117,7 @@ func _ready() -> void:
 	var ji = JSON.parse_string(imp) if imp != "" else null
 	if ji is Dictionary:
 		vista3d = bool(ji.get("3d", true))
-		passo_passo = bool(ji.get("passo", true))
+		passo_passo = false
 		tempo_risposta = int(ji.get("tempo", 8))
 	posti_cfg = [
 		{"nome": "Stefano", "tipo": "umano", "livello": 1, "fam": -1},
@@ -850,8 +850,12 @@ func _tocca_carta(c: String) -> void:
 		else:
 			_banner("Questa carta non ferma %s." % Dati.nome_carta(S["pend"]["m"]["c"]).to_upper())
 		return
+	# secondo tocco sulla carta alzata: la si gioca
+	if sel_carta == c and S["fase"] == "turno":
+		_secondo_tocco(c)
+		return
 	scelta = {}
-	sel_carta = c if sel_carta != c else ""
+	sel_carta = c
 	# carta con bersaglio: si illuminano le famiglie e toccarne una è già la conferma
 	if sel_carta != "" and c in BERSAGLIO and S["fase"] == "turno":
 		var validi := []
@@ -861,6 +865,23 @@ func _tocca_carta(c: String) -> void:
 			scelta = {"c": c, "k": "b", "validi": validi}
 	_aggiorna_tavolo()
 	sporco = true
+
+func _secondo_tocco(c: String) -> void:
+	var op := _opzioni_carta(c)
+	if Dati.CARTE[c]["cat"] == "R":
+		_banner("Una risposta nel tuo turno si può solo scartare.")
+		return
+	if op.is_empty():
+		_banner("Adesso questa carta non ha effetto: puoi solo scartarla.")
+		return
+	if c in BERSAGLIO:
+		var validi: Array = scelta.get("validi", [])
+		if validi.size() == 1 and c != "BUS":
+			_famiglia_toccata(int(validi[0]))
+		else:
+			_banner("Tocca la famiglia bersaglio: quella illuminata o una sua miniatura.")
+		return
+	_gioca_selezionata(false)
 
 const BERSAGLIO := ["CON", "CON_NP", "CON_NF", "CON_NN", "DOP", "PRI", "ESE", "BUS"]
 
@@ -1835,11 +1856,11 @@ func _azioni(az: Control, aw: float, ah: float) -> void:
 		return
 	if not scelta.is_empty() and scelta.get("k", "") == "b":
 		var c: String = scelta["c"]
-		_rtl(az, 12, y, aw - 24, ah - 80, "[b]%s[/b]\n%s\n[color=#f0d38a]Tocca la famiglia %s: pannello illuminato o una sua miniatura.[/color]" % [Dati.nome_carta(c).to_upper(), Dati.CARTE[c]["testo"], "bersaglio" if c != "BUS" else "da liberare"], 16, AVORIO)
+		_rtl(az, 12, y, aw - 24, ah - 80, "[b]%s[/b]\n%s\n[color=#f0d38a]Tocca la famiglia %s (pannello illuminato o una sua miniatura): la carta parte subito.[/color]" % [Dati.nome_carta(c).to_upper(), Dati.CARTE[c]["testo"], "bersaglio" if c != "BUS" else "da liberare"], 16, AVORIO)
 		_btn(az, 12, ah - 56, aw - 24, 46, "Scarta", func(): _manda({"t": "scarta", "g": vista, "c": c}), PANNELLO2, 20)
 		return
 	if sel_carta == "":
-		_rtl(az, 12, y, aw - 24, ah - 130, "Tocca una carta della tua mano per giocarla o scartarla.", 19, AVORIO)
+		_rtl(az, 12, y, aw - 24, ah - 130, "Tocca una carta: si alza. Toccala di nuovo per giocarla (o tocca la famiglia bersaglio).", 19, AVORIO)
 		if consiglio_t != "":
 			_rtl(az, 12, ah - 170, aw - 24, 60, consiglio_t, 16, ORO2)
 		_btn(az, 12, ah - 56, aw - 24, 46, "Consiglio", _consiglio, BLU, 18)
@@ -1852,17 +1873,14 @@ func _azioni(az: Control, aw: float, ah: float) -> void:
 		testo += "\n[color=#a39a92]Nel tuo turno si può solo scartare.[/color]"
 	elif not giocabile:
 		testo += "\n[color=#ff9a8a]Adesso non ha effetto: puoi solo scartarla.[/color]"
+	if giocabile and cat != "R":
+		testo += "\n[color=#f0d38a]Tocca di nuovo la carta per giocarla%s.[/color]" % (" (ordine automatico)" if c in ["DGI", "VEN"] else "")
 	var bh := 44.0
-	var nb := 2 + (1 if c in ["DGI", "VEN"] and giocabile else 0)
+	var nb := 1 + (1 if c in ["DGI", "VEN"] and giocabile else 0)
 	_rtl(az, 12, y, aw - 24, ah - nb * (bh + 6) - 16, "[b]%s[/b]\n%s" % [Dati.nome_carta(c).to_upper(), testo], 16, AVORIO)
 	var by := ah - 10 - nb * (bh + 6)
 	if c in ["DGI", "VEN"] and giocabile:
-		_btn(az, 12, by, aw - 24, bh, "Gioca (ordine automatico)", func(): _gioca_selezionata(false), ROSSO, 18)
-		by += bh + 6
-		_btn(az, 12, by, aw - 24, bh, "Gioca e scegli l'ordine", func(): _gioca_selezionata(true), ROSSO, 18)
-		by += bh + 6
-	else:
-		_btn(az, 12, by, aw - 24, bh, "Gioca", func(): _gioca_selezionata(false), ROSSO, 20, giocabile and cat != "R")
+		_btn(az, 12, by, aw - 24, bh, "Scegli tu l'ordine", func(): _gioca_selezionata(true), PANNELLO2, 18)
 		by += bh + 6
 	_btn(az, 12, by, aw - 24, bh, "Scarta", func(): _manda({"t": "scarta", "g": vista, "c": c}), PANNELLO2, 20)
 
@@ -1981,12 +1999,12 @@ func _ov_menu(w: float, h: float) -> void:
 		overlay = ""
 		sporco = true, VERDE, 22)
 	y += 66
-	_btn(p, 30, y, pw - 60, 56, "Tasto Avanti dopo ogni mossa del computer: " + ("sì" if passo_passo else "no"), func():
-		passo_passo = not passo_passo
-		if not passo_passo:
-			attendi = false
+	_btn(p, 30, y, pw - 60, 56, "Tempo per rispondere: " + ("%d secondi" % tempo_risposta if tempo_risposta > 0 else "nessun limite"), func():
+		tempo_risposta = TEMPI[(TEMPI.find(tempo_risposta) + 1) % TEMPI.size()]
+		if not ospite and not S.is_empty() and S["fase"] != "risposta":
+			S["opz"]["tempo"] = tempo_risposta
 		_salva_impostazioni()
-		sporco = true, VERDE if passo_passo else PANNELLO2, 20)
+		sporco = true, PANNELLO2, 20, ospite == false)
 	y += 66
 	_btn(p, 30, y, pw - 60, 56, "Vista dall'inizio (centra il tavolo)", func():
 		t3d.adatta()
