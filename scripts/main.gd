@@ -56,6 +56,7 @@ var consiglio_m := {}
 var consiglio_t := ""
 var rng := RandomNumberGenerator.new()
 var da_adattare := false
+var dim_tavolo := Vector2.ZERO
 
 # online
 var stanza_posti := {}
@@ -251,10 +252,10 @@ func _eventi(ev: Array) -> void:
 				var t := "%s gioca" % S["gioc"][int(e["g"])]["nome"]
 				if int(e.get("b", -1)) >= 0:
 					t += " contro %s" % S["gioc"][int(e["b"])]["nome"]
-				mostra_carta = {"c": e["c"], "testo": t, "t": 2.2}
+				mostra_carta = {"c": e["c"], "testo": t, "t": 3.2}
 			"risposta":
 				rete.suono("risposta")
-				mostra_carta = {"c": e["c"], "testo": "%s risponde!" % S["gioc"][int(e["g"])]["nome"], "t": 2.2}
+				mostra_carta = {"c": e["c"], "testo": "%s risponde!" % S["gioc"][int(e["g"])]["nome"], "t": 3.2}
 			"lista":
 				rete.suono("lista")
 			"guerra":
@@ -829,7 +830,7 @@ func _ridisegna() -> void:
 			_partita(w, h)
 	if overlay != "":
 		_overlay(w, h)
-	if banner != "":
+	if banner != "" and schermo != "partita":
 		var bw := minf(w - 40, 900.0)
 		var p := _pan(radice, (w - bw) / 2, 70, bw, 64, Color(0.1, 0.05, 0.05, 0.95), ORO, 2, 10)
 		p.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1289,7 +1290,11 @@ func _partita(w: float, h: float) -> void:
 		bx -= bw + 8
 		_btn(barra, bx, 8, bw, 42, b[0], b[1], PANNELLO2, 19)
 	var stato_w := bx - 330
-	_lab(barra, 320, 14, stato_w, _testo_stato(), 22, ROSSO2 if int(S["guerra"]) > 0 else AVORIO, font_m, HORIZONTAL_ALIGNMENT_CENTER)
+	# gli avvisi stanno nella barra in alto: niente riquadri sopra il tavolo
+	if banner != "":
+		_lab(barra, 320, 14, stato_w, banner, 22, ORO2, font_m, HORIZONTAL_ALIGNMENT_CENTER)
+	else:
+		_lab(barra, 320, 14, stato_w, _testo_stato(), 22, ROSSO2 if int(S["guerra"]) > 0 else AVORIO, font_m, HORIZONTAL_ALIGNMENT_CENTER)
 	# famiglie
 	var n := int(S["n"])
 	var tav := Rect2()
@@ -1318,20 +1323,13 @@ func _partita(w: float, h: float) -> void:
 	t2d.size = tav.size
 	t3d.position = tav.position
 	t3d.size = tav.size
-	if da_adattare:
+	# all'inizio e quando cambia la forma della vista (iPad girato) il tavolo si rimette tutto in vista
+	if da_adattare or (dim_tavolo != Vector2.ZERO and (tav.size - dim_tavolo).length() > 40.0):
 		da_adattare = false
 		t3d.adatta()
+	dim_tavolo = tav.size
 	# in basso: diario, mano e azioni
 	_parte_bassa(w, h, basso, mano, con_mano)
-	# carta appena giocata, in grande sul tavolo
-	if not mostra_carta.is_empty():
-		var cw := minf(220.0, tav.size.y * 0.5)
-		var cx := tav.position.x + tav.size.x / 2 - cw / 2
-		var cy := tav.position.y + tav.size.y * 0.18
-		var box := _pan(radice, cx - 14, cy - 14, cw + 28, cw * 1.41 + 66, Color(0.05, 0.03, 0.03, 0.85), ORO, 2, 12)
-		box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_img(box, tex_carta(mostra_carta["c"]), 14, 14, cw, cw * 1.41).stretch_mode = TextureRect.STRETCH_SCALE
-		_lab(box, 0, cw * 1.41 + 22, cw + 28, mostra_carta["testo"], 19, ORO2, font_m, HORIZONTAL_ALIGNMENT_CENTER)
 	if not replay.is_empty():
 		var rb := _pan(radice, tav.position.x + 20, tav.position.y + 12, 420, 50, Color(0.05, 0.03, 0.03, 0.9), ORO, 2, 10)
 		_lab(rb, 14, 10, 260, "Replay: %d / %d" % [int(replay["i"]) + 1, storia.size()], 22, ORO2, font_m)
@@ -1447,16 +1445,22 @@ func _parte_bassa(w: float, h: float, basso: float, mano: Array, con_mano: bool)
 	var y := h - basso
 	var p := _pan(radice, 0, y, w, basso, Color(0.07, 0.04, 0.05, 0.97), ORO, 0, 0)
 	if not con_mano:
-		# TV o replay: diario largo
+		# TV o replay: la carta appena giocata a sinistra, il diario largo accanto
+		var dx := 20.0
+		if not mostra_carta.is_empty():
+			dx = _carta_giocata(p, 14, 8, basso - 16, 300.0) + 30
 		var righe := _righe_diario(5)
-		_rtl(p, 20, 10, w - 40, basso - 20, "\n".join(righe), 19, AVORIO)
+		_rtl(p, dx, 10, w - dx - 20, basso - 20, "\n".join(righe), 19, AVORIO)
 		return
 	var verticale := h > w
 	var dw := 0.0 if verticale else minf(300.0, w * 0.2)
 	var aw := minf(330.0, w * 0.24) if not verticale else w * 0.36
 	if dw > 0:
-		_lab(p, 14, 8, dw - 20, "Diario", 18, ORO2, font_d)
-		_rtl(p, 14, 34, dw - 20, basso - 40, "\n".join(_righe_diario(6)), 15, AVORIO)
+		if not mostra_carta.is_empty():
+			_carta_giocata(p, 10, 8, basso - 16, dw - 20)
+		else:
+			_lab(p, 14, 8, dw - 20, "Diario", 18, ORO2, font_d)
+			_rtl(p, 14, 34, dw - 20, basso - 40, "\n".join(_righe_diario(6)), 15, AVORIO)
 	# la mano: le carte sono i comandi
 	var mx := dw + 10
 	var mw := w - dw - aw - 20
@@ -1484,6 +1488,18 @@ func _parte_bassa(w: float, h: float, basso: float, mano: Array, con_mano: bool)
 	var az := _pan(p, ax, 10, aw, basso - 20, PANNELLO, Color(0.35, 0.25, 0.25), 1, 10)
 	_azioni(az, aw, basso - 20)
 
+func h_verticale() -> bool:
+	return size.y > size.x
+
+## la carta appena giocata, nella barra in basso (mai sopra il tavolo); restituisce la larghezza usata
+func _carta_giocata(p: Control, x: float, y: float, h: float, larg: float) -> float:
+	var ch := h * 0.82
+	var cw := ch / 1.41
+	_img(p, tex_carta(mostra_carta["c"]), x, y, cw, ch).stretch_mode = TextureRect.STRETCH_SCALE
+	var tw := maxf(larg - cw - 12, 90.0)
+	_rtl(p, x + cw + 10, y + 4, tw, h - 8, "[color=#f0d38a]%s[/color]\n[b]%s[/b]" % [mostra_carta["testo"], Dati.nome_carta(mostra_carta["c"]).to_upper()], 17, AVORIO)
+	return cw + 10 + tw
+
 func _azioni(az: Control, aw: float, ah: float) -> void:
 	var decido := _io_decido()
 	var y := 10.0
@@ -1492,6 +1508,9 @@ func _azioni(az: Control, aw: float, ah: float) -> void:
 		_btn(az, 12, ah - 56, aw - 24, 46, "Risultato e replay", func():
 			overlay = "fine"
 			sporco = true, ROSSO, 20)
+		return
+	if not decido and not mostra_carta.is_empty() and h_verticale():
+		_carta_giocata(az, 10, 10, ah - 20, aw - 20)
 		return
 	if not decido:
 		var t := "Aspetta il tuo turno."
@@ -1799,7 +1818,7 @@ func _prova(cosa: String) -> void:
 			var n := 6 if cosa == "sei" else 4
 			posti_cfg = []
 			for i in n:
-				posti_cfg.append({"nome": (["Stefano"] + NOMI_IA)[i], "tipo": "umano" if i == 0 else "ia", "livello": 1, "fam": i})
+				posti_cfg.append({"nome": (["Stefano"] + NOMI_IA)[i], "tipo": "umano" if (i == 0 and not par.has("tv")) else "ia", "livello": 1, "fam": i})
 			_nuova_partita()
 			vista3d = cosa != "partita2d"
 			# qualche mossa automatica per riempire la Lista
@@ -1828,6 +1847,8 @@ func _prova(cosa: String) -> void:
 					t3d.bersaglio = Vector3(float(cc[3]), 0, float(cc[4]))
 				t3d._camera()
 				da_adattare = false
+			if par.has("carta"):
+				mostra_carta = {"c": str(par["carta"]), "testo": "Lucky gioca contro Stefano", "t": 999.0}
 			if cosa == "fine":
 				overlay = "fine"
 				S["vinc"] = 0
