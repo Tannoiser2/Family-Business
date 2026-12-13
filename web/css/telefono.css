@@ -1,0 +1,75 @@
+/* Il telefono di Family Business: la mano segreta del boss. Niente scorrimento: tutto in una pagina. */
+@font-face { font-family: 'Deco'; src: url('../font/Limelight-Regular.ttf'); }
+@font-face { font-family: 'Barlow'; src: url('../font/BarlowSemiCondensed-Medium.ttf'); }
+@font-face { font-family: 'BarlowB'; src: url('../font/BarlowSemiCondensed-Bold.ttf'); }
+:root { --notte: #120b0c; --pannello: #22161a; --pannello2: #33222a; --oro: #c9a24e; --oro2: #f0d38a; --avorio: #f1ead8;
+  --grigio: #a39a92; --rosso: #a8262c; --verde: #2f6b45; }
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; height: 100%; background: var(--notte); color: var(--avorio); font-family: 'Barlow', sans-serif;
+  overflow: hidden; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+#app { height: 100dvh; display: flex; flex-direction: column; background: linear-gradient(rgba(18,11,12,.86), rgba(18,11,12,.96)), url('../img/mattoni.webp') center / 220px; }
+button { font: inherit; color: inherit; cursor: pointer; }
+b { font-family: 'BarlowB'; font-weight: normal; }
+.bottone { font-family: 'BarlowB'; font-size: 18px; color: var(--avorio); background: var(--pannello2); border: 2px solid var(--oro);
+  border-radius: 8px; padding: 10px 12px; min-width: 110px; white-space: nowrap; flex: 1; }
+.bottone.rosso { background: var(--rosso); }
+.bottone.grande { font-size: 22px; padding: 14px 18px; }
+.bottone:disabled { opacity: .4; }
+.bottone:active, .carta:active { transform: translateY(2px); }
+.ingresso { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 18px; text-align: center; }
+.logo { font-family: 'Deco'; font-size: min(11vw, 56px); color: var(--oro2); text-shadow: 0 4px 12px #000; white-space: nowrap; }
+.piccolo-logo { font-size: min(9vw, 40px); }
+.sotto { font-family: 'Deco'; color: var(--grigio); font-size: 18px; white-space: nowrap; }
+.campo { width: min(100%, 360px); min-width: 200px; font-family: 'BarlowB'; font-size: 24px; text-align: center; color: #2a1a1a;
+  background: #efe5cf; border: 3px solid var(--oro); border-radius: 10px; padding: 10px; outline: none; user-select: text; -webkit-user-select: text; }
+.errore { min-height: 22px; color: #ff9a8a; font-family: 'BarlowB'; font-size: 17px; }
+.piccolo { color: var(--grigio); font-size: 16px; }
+.colori { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+.colore { width: 104px; min-width: 104px; padding: 8px 4px; border-radius: 12px; border: 3px solid #444; background: var(--pannello); font-size: 15px; font-family: 'BarlowB'; }
+.colore.scelto { border-color: var(--oro2); }
+.colore:disabled { opacity: .35; }
+.colore .disco { width: 34px; height: 34px; border-radius: 50%; margin: 0 auto 4px; border: 2px solid #111; }
+.testa { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border-bottom: 3px solid; background: rgba(0,0,0,.4); min-height: 52px; }
+.chi { font-family: 'BarlowB'; font-size: 20px; display: flex; align-items: center; gap: 8px; white-space: nowrap; min-width: 0; }
+.chi small { font-family: 'Barlow'; color: var(--grigio); font-size: 14px; }
+.pallino { width: 18px; height: 18px; min-width: 18px; border-radius: 50%; border: 2px solid #111; }
+.stato { font-family: 'Deco'; font-size: 17px; color: var(--avorio); text-align: right; white-space: nowrap; }
+.stato.mio { color: var(--oro2); }
+.guerra { color: #ff6a5a; margin-left: 6px; }
+.riga-lista, .riga-fam { display: flex; flex-wrap: wrap; gap: 4px; padding: 5px 8px; align-items: center; max-height: 64px; overflow: hidden; }
+.riga-fam { border-bottom: 1px solid #3a2a2e; }
+.et { font-family: 'Deco'; color: var(--oro2); font-size: 14px; margin-right: 4px; white-space: nowrap; }
+.vuota { color: var(--grigio); font-size: 14px; }
+.chip { border: 2px solid; border-radius: 12px; padding: 1px 7px; font-size: 13px; background: rgba(0,0,0,.45); white-space: nowrap; }
+.chip.muro { background: #5a1414; box-shadow: 0 0 6px #ff4a3a; }
+.grande-chip { font-size: 17px; padding: 8px 12px; border-radius: 10px; min-width: 110px; }
+.grande-chip.fatto { opacity: .5; }
+.fam { border-left: 6px solid; padding: 1px 7px; font-size: 13px; background: rgba(0,0,0,.35); border-radius: 4px; white-space: nowrap; }
+.fam.turno { outline: 2px solid var(--oro2); }
+.fam.morta { opacity: .45; }
+.fam i { color: #ff8a7a; font-style: normal; }
+.mano { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(3, 1fr); grid-auto-rows: 1fr; gap: 8px; padding: 8px 10px; align-content: center; }
+.carta { padding: 0; border: 3px solid transparent; border-radius: 12px; background: transparent; box-shadow: none; outline: none; display: flex; align-items: center; justify-content: center; min-height: 0; min-width: 0; }
+.carta img { max-width: 100%; max-height: 100%; height: 100%; object-fit: contain; border-radius: 9px; box-shadow: 0 4px 10px #000; }
+.carta.sel { border-color: var(--oro2); transform: translateY(-6px); }
+.carta.spenta img { filter: brightness(.5) saturate(.6); }
+.azioni { padding: 6px 10px; min-height: 96px; background: rgba(0,0,0,.45); border-top: 1px solid #3a2a2e; }
+.azioni .testo { font-size: 15px; margin-bottom: 6px; }
+.grigio { color: var(--grigio); }
+.bottoni { display: flex; gap: 8px; }
+.diario { font-size: 13px; color: var(--grigio); padding: 4px 10px 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.velo { position: fixed; inset: 0; background: rgba(0,0,0,.72); display: flex; align-items: center; justify-content: center; padding: 10px; z-index: 5; }
+.finestra { background: var(--pannello); border: 2px solid var(--oro); border-radius: 14px; padding: 12px; width: min(100%, 520px); max-height: 100%;
+  display: flex; flex-direction: column; gap: 10px; align-items: stretch; text-align: center; }
+.finestra .titolo { font-family: 'Deco'; color: var(--oro2); font-size: 24px; }
+.finestra .testo { font-size: 17px; }
+.giocata { height: 22dvh; object-fit: contain; align-self: center; border-radius: 8px; }
+.risposte { display: flex; gap: 10px; justify-content: center; height: 30dvh; }
+.risposte .carta { flex: 0 1 auto; height: 100%; border-color: var(--oro2); }
+.scelte { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+.famb { border-left-width: 8px; display: flex; flex-direction: column; align-items: center; min-width: 120px; flex: 0 1 46%; }
+.famb small { font-family: 'Barlow'; color: var(--grigio); font-size: 14px; }
+@media (orientation: landscape) {
+  .mano { grid-template-columns: repeat(6, 1fr); }
+  .riga-lista, .riga-fam { max-height: 36px; }
+}
