@@ -1928,11 +1928,12 @@ func _prova(cosa: String) -> void:
 					id = k
 					break
 		elif true:
-			if S["lista"].is_empty():
+			if S["lista"].size() < 4:
+				var messi := 0
 				for k in 54:
-					if int(S["maf"][k]) == 0 and Regole.padrone(S, k) == 1:
+					if int(S["maf"][k]) == 0 and Regole.padrone(S, k) > 0 and messi < 4:
 						Regole._metti(S, k)
-						break
+						messi += 1
 				t3d.imposta(S)
 				await get_tree().create_timer(1.0).timeout
 			id = S["lista"][0]

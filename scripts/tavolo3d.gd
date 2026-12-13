@@ -26,6 +26,7 @@ var pos_casa := {}           # id -> Vector3 (posto nella famiglia)
 var basi := {}               # g -> Node3D
 var stato_vis := {}          # id -> stato mostrato (0 libero, 1 lista, 2 morto)
 var morti_n := 0
+var riordina_dopo := false     # la fila avanza solo a sparatoria finita
 var tombe := {}               # id -> lapide al posto del mafioso morto
 var modello_tomba: Node3D
 const ALTEZZA_TOMBA := 0.78
@@ -38,7 +39,7 @@ var sic_mitra: Node3D
 var sic_pistola: Node3D
 var sic_bocca_mitra: Marker3D
 var sic_bocca_pistola: Marker3D
-const ARMA_X := 1.7               # armi ingrandite: a misura vera sarebbero invisibili sul tavolo
+const ARMA_X := 1.25              # armi ingrandite: a misura vera sarebbero invisibili sul tavolo
 const SIC_ALTEZZA := 1.9          # altezza del modello del sicario
 const SIC_YAW := deg_to_rad(13.0) # di quanto il mitra punta a destra rispetto al davanti del sicario
 var vampa: OmniLight3D
@@ -274,7 +275,7 @@ func _carica_sicario() -> void:
 		sic_pistola = _glb("m1911")
 		if sic_pistola:
 			_schiarisci(sic_pistola)
-			sic_pistola.transform = _presa(B, Vector3(0.037397, 0.120539, 0.001304), Vector3(0.065, -0.035, 0), ARMA_X * 2.0)
+			sic_pistola.transform = _presa(B, Vector3(0.037397, 0.120539, 0.001304), Vector3(0.065, -0.035, 0), ARMA_X * 1.5)
 			mano.add_child(sic_pistola)
 			sic_bocca_pistola = Marker3D.new()
 			sic_bocca_pistola.position = Vector3(-0.11, 0.035, 0)
@@ -462,14 +463,8 @@ func _aggiorna(subito := false) -> void:
 			nuovi_morti.append(id)
 	for id in mini:
 		var s := int(S["maf"][id])
-		if s == 2:
-			continue
-		if s == 1:
-			var i := lista.find(id)
-			_muovi(id, _pos_lista(i), 0.0, subito)
-		else:
-			_muovi(id, pos_casa[id], _rot_casa(id), subito)
-		stato_vis[id] = s
+		if s != 2:
+			stato_vis[id] = s
 	for id in nuovi_morti:
 		var era_libero := int(stato_vis[id]) == 0
 		stato_vis[id] = 2
@@ -478,8 +473,26 @@ func _aggiorna(subito := false) -> void:
 		else:
 			# chi muore fuori dalla Lista (Esecuzione) prende un colpo di pistola; contro il Muro, il mitra
 			coda.append({"t": "spara", "id": id, "pistola": era_libero})
-	_segni(lista.size())
 	luce_guerra.light_energy = 0.9 * int(S["guerra"])
+	# prima si muore (cade e scompare), poi la fila avanza: mentre c'è una sparatoria i vivi restano fermi
+	if subito or veloce or (coda.is_empty() and anim_cur.is_empty()):
+		_riposiziona(subito)
+	else:
+		riordina_dopo = true
+
+## mette ogni mafioso vivo al suo posto: nella Lista nera o a casa
+func _riposiziona(subito := false) -> void:
+	riordina_dopo = false
+	var lista: Array = S["lista"]
+	for id in mini:
+		var s := int(S["maf"][id])
+		if s == 2:
+			continue
+		if s == 1:
+			_muovi(id, _pos_lista(lista.find(id)), 0.0, subito)
+		else:
+			_muovi(id, pos_casa[id], _rot_casa(id), subito)
+	_segni(lista.size())
 
 func _rot_casa(id: int) -> float:
 	var g := Regole.padrone(S, id)
@@ -619,10 +632,13 @@ func _process(d: float) -> void:
 	if anim_t > 1.65:
 		anim_cur = {}
 		_metti_in_fossa(id, false)
-		if coda.is_empty() and sicario:
+		if coda.is_empty():
+			# il morto sparisce in mezzo secondo: solo dopo la fila avanza
 			var tw := create_tween()
 			tw.tween_interval(0.15)
-			tw.tween_callback(func(): if coda.is_empty() and anim_cur.is_empty(): sicario.visible = false)
+			tw.tween_callback(func(): if coda.is_empty() and anim_cur.is_empty() and sicario: sicario.visible = false)
+			tw.tween_interval(0.4)
+			tw.tween_callback(func(): if coda.is_empty() and anim_cur.is_empty() and riordina_dopo: _riposiziona())
 
 func _inizia_sparo(a: Dictionary) -> void:
 	var id := int(a["id"])
@@ -659,7 +675,7 @@ func _inizia_sparo(a: Dictionary) -> void:
 		suono.emit("raffica")
 
 func occupato() -> bool:
-	return not coda.is_empty() or not anim_cur.is_empty()
+	return not coda.is_empty() or not anim_cur.is_empty() or riordina_dopo
 
 func evidenzia_famiglie(gs: Array) -> void:
 	for g in anelli:
