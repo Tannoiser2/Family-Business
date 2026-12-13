@@ -132,6 +132,7 @@ static func attore(S: Dictionary) -> int:
 # ---------------------------------------------------------------- diario ed eventi
 static func _reg(S: Dictionary, t: String) -> void:
 	S["reg"].append(t)
+	S["nreg"] = int(S.get("nreg", 0)) + 1
 	if S["reg"].size() > 400:
 		S["reg"].pop_front()
 

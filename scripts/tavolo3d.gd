@@ -38,6 +38,7 @@ var sic_mitra: Node3D
 var sic_pistola: Node3D
 var sic_bocca_mitra: Marker3D
 var sic_bocca_pistola: Marker3D
+const ARMA_X := 1.7               # armi ingrandite: a misura vera sarebbero invisibili sul tavolo
 const SIC_ALTEZZA := 1.9          # altezza del modello del sicario
 const SIC_YAW := deg_to_rad(13.0) # di quanto il mitra punta a destra rispetto al davanti del sicario
 var vampa: OmniLight3D
@@ -264,18 +265,38 @@ func _carica_sicario() -> void:
 		var B := Basis(Vector3(-0.056839, -0.9952, -0.079665), Vector3(0.998214, -0.058117, 0.013816), Vector3(-0.018379, -0.078738, 0.996726))
 		sic_mitra = _glb("ppsh")
 		if sic_mitra:
-			sic_mitra.transform = Transform3D(B, Vector3(0.056065, 0.184355, 0.006689))
+			_schiarisci(sic_mitra)
+			sic_mitra.transform = _presa(B, Vector3(0.056065, 0.184355, 0.006689), Vector3(0.13, -0.05, 0), ARMA_X)
 			mano.add_child(sic_mitra)
 			sic_bocca_mitra = Marker3D.new()
 			sic_bocca_mitra.position = Vector3(-0.43, 0.03, 0)
 			sic_mitra.add_child(sic_bocca_mitra)
 		sic_pistola = _glb("m1911")
 		if sic_pistola:
-			sic_pistola.transform = Transform3D(B, Vector3(0.037397, 0.120539, 0.001304))
+			_schiarisci(sic_pistola)
+			sic_pistola.transform = _presa(B, Vector3(0.037397, 0.120539, 0.001304), Vector3(0.065, -0.035, 0), ARMA_X * 2.0)
 			mano.add_child(sic_pistola)
 			sic_bocca_pistola = Marker3D.new()
 			sic_bocca_pistola.position = Vector3(-0.11, 0.035, 0)
 			sic_pistola.add_child(sic_bocca_pistola)
+
+## arma ingrandita di k tenendo fermo il punto dell'impugnatura nella mano
+func _presa(B: Basis, origine: Vector3, impugnatura: Vector3, k: float) -> Transform3D:
+	var punto := origine + B * impugnatura
+	var Bk := B.scaled(Vector3.ONE * k)
+	return Transform3D(Bk, punto - Bk * impugnatura)
+
+func _schiarisci(n: Node) -> void:
+	if n is MeshInstance3D:
+		var mt = n.mesh.surface_get_material(0)
+		if mt is StandardMaterial3D:
+			var c: StandardMaterial3D = mt.duplicate()
+			c.metallic = 0.0
+			c.roughness = 0.55
+			c.albedo_color = Color(1.35, 1.3, 1.25)
+			n.material_override = c
+	for c2 in n.get_children():
+		_schiarisci(c2)
 
 func _trova_tipo(n: Node, t: String) -> Node:
 	if n.is_class(t):
@@ -480,11 +501,13 @@ func _muovi(id: int, dove: Vector3, rot_y: float, subito: bool) -> void:
 			vt.kill()
 	var tw := m.create_tween()
 	m.set_meta("tw", tw)
-	var da := m.position
-	var dur := 0.65
+	var da := Vector3(m.position.x, dove.y, m.position.z)
+	# dentro la Lista (la fila che avanza) scivolano sul tavolo; da casa al Muro e ritorno un saltino basso
+	var salto := 0.0 if da.distance_to(dove) < PASSO_LISTA * 2.5 else 0.3
+	var dur := 0.45 if salto == 0.0 else 0.7
 	tw.tween_method(func(t: float):
 		var p := da.lerp(dove, t)
-		p.y = sin(t * PI) * 0.8
+		p.y = dove.y + sin(t * PI) * salto
 		m.position = p, 0.0, 1.0, dur).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	tw.parallel().tween_property(m, "rotation:y", rot_y, dur)
 
@@ -598,7 +621,7 @@ func _process(d: float) -> void:
 		_metti_in_fossa(id, false)
 		if coda.is_empty() and sicario:
 			var tw := create_tween()
-			tw.tween_interval(0.6)
+			tw.tween_interval(0.15)
 			tw.tween_callback(func(): if coda.is_empty() and anim_cur.is_empty(): sicario.visible = false)
 
 func _inizia_sparo(a: Dictionary) -> void:
@@ -612,7 +635,7 @@ func _inizia_sparo(a: Dictionary) -> void:
 	if dir.length() < 0.2:
 		dir = Vector3(0, 0, 1)
 	dir = dir.normalized()
-	var p := dove + dir * (1.8 if pistola else 2.5)
+	var p := dove + dir * (3.1 if pistola else 3.3)
 	if sicario:
 		sicario.visible = true
 		sicario.position = p

@@ -56,6 +56,10 @@ var consiglio_m := {}
 var consiglio_t := ""
 var rng := RandomNumberGenerator.new()
 var da_adattare := false
+var ultimo_testo := ""         # l'ultima cosa successa, scritta in chiaro nella barra in alto
+var attendi := false           # dopo una mossa del computer si aspetta il tasto Avanti
+var passo_passo := true        # impostazione: Avanti a ogni mossa del computer
+var nreg_visti := 0
 var dim_tavolo := Vector2.ZERO
 
 # online
@@ -107,6 +111,7 @@ func _ready() -> void:
 	var ji = JSON.parse_string(imp) if imp != "" else null
 	if ji is Dictionary:
 		vista3d = bool(ji.get("3d", true))
+		passo_passo = bool(ji.get("passo", true))
 	posti_cfg = [
 		{"nome": "Stefano", "tipo": "umano", "livello": 1, "fam": -1},
 		{"nome": "Lucky", "tipo": "ia", "livello": 1, "fam": -1},
@@ -148,7 +153,7 @@ func _cambio_dimensioni() -> void:
 	sporco = true
 
 func _salva_impostazioni() -> void:
-	var j := JSON.stringify({"3d": vista3d})
+	var j := JSON.stringify({"3d": vista3d, "passo": passo_passo})
 	if rete.web:
 		rete.salva("fb_impostazioni", j)
 	else:
@@ -197,6 +202,8 @@ func _controllo(d: float) -> void:
 		return
 	if t3d.occupato() and vista3d:
 		return
+	if attendi:
+		return
 	attesa += d
 	var pausa := 0.8 if S["fase"] == "risposta" else 1.25
 	if tutorial >= 0:
@@ -218,13 +225,41 @@ func _controllo(d: float) -> void:
 	_esegui(m)
 
 func _esegui(m: Dictionary) -> bool:
+	var chi := int(m.get("g", -1))
 	if not Regole.applica(S, m):
 		return false
 	_dopo_mossa()
+	# dopo una mossa del computer che ha cambiato qualcosa, si aspetta Avanti (se c'è un umano davanti allo schermo)
+	if passo_passo and chi >= 0 and chi < int(S["n"]) and S["gioc"][chi]["tipo"] == "ia" and S["fase"] != "fine" \
+			and not _umani_locali().is_empty() and ultimo_testo != "" and not par.has("veloce"):
+		var a := Regole.attore(S)
+		# se ora tocca a un umano, decide lui (la mossa resta scritta nella barra)
+		attendi = not (a >= 0 and S["gioc"][a]["tipo"] == "umano")
 	return true
+
+## le righe del diario nate dall'ultima mossa (anche le morti a inizio turno)
+func _aggiorna_ultimo() -> void:
+	var tot := int(S.get("nreg", 0))
+	var nuove := tot - nreg_visti
+	nreg_visti = tot
+	if nuove <= 0:
+		ultimo_testo = ""
+		return
+	var r: Array = S["reg"]
+	ultimo_testo = " ".join(r.slice(maxi(0, r.size() - mini(nuove, 4))))
+
+func _avanti() -> void:
+	attendi = false
+	attesa = 0.0
+	sporco = true
+
+func _unhandled_input(e: InputEvent) -> void:
+	if attendi and e is InputEventKey and e.pressed and (e.keycode == KEY_SPACE or e.keycode == KEY_ENTER):
+		_avanti()
 
 func _dopo_mossa() -> void:
 	versione += 1
+	_aggiorna_ultimo()
 	attesa = 0.0
 	sel_carta = ""
 	scelta = {}
@@ -402,6 +437,9 @@ func _nuova_partita() -> void:
 func _inizia_schermo_partita() -> void:
 	schermo = "partita"
 	overlay = ""
+	attendi = false
+	nreg_visti = int(S.get("nreg", 0))
+	ultimo_testo = S["reg"][-1] if not S["reg"].is_empty() else ""
 	sel_carta = ""
 	scelta = {}
 	replay = {}
@@ -577,6 +615,7 @@ func _ricevi_gioco(d: String) -> void:
 		_inizia_schermo_partita()
 	else:
 		if versione != vecchia_v:
+			_aggiorna_ultimo()
 			_eventi(S.get("ev", []))
 			storia.append({"maf": S["maf"].duplicate(), "lista": S["lista"].duplicate(), "guerra": S["guerra"], "r": S["reg"][-1] if not S["reg"].is_empty() else ""})
 		_aggiorna_vista()
@@ -589,6 +628,7 @@ func _ricevi_gioco(d: String) -> void:
 
 ## manda la mossa: la esegue chi tiene la partita, oppure la spedisce alla stanza
 func _manda(m: Dictionary) -> void:
+	attendi = false
 	sel_carta = ""
 	scelta = {}
 	if overlay in ["scegli", "ordine", "risposta"]:
@@ -1257,7 +1297,7 @@ func _entra(w: float, h: float) -> void:
 
 # ---------------------------------------------------------------- il tavolo
 
-const ALTO := 58.0
+const ALTO := 84.0
 
 func _partita(w: float, h: float) -> void:
 	if S.is_empty():
@@ -1289,12 +1329,25 @@ func _partita(w: float, h: float) -> void:
 		var bw := 92.0 if b[0] != "Diario" else 98.0
 		bx -= bw + 8
 		_btn(barra, bx, 8, bw, 42, b[0], b[1], PANNELLO2, 19)
-	var stato_w := bx - 330
-	# gli avvisi stanno nella barra in alto: niente riquadri sopra il tavolo
-	if banner != "":
-		_lab(barra, 320, 14, stato_w, banner, 22, ORO2, font_m, HORIZONTAL_ALIGNMENT_CENTER)
-	else:
-		_lab(barra, 320, 14, stato_w, _testo_stato(), 22, ROSSO2 if int(S["guerra"]) > 0 else AVORIO, font_m, HORIZONTAL_ALIGNMENT_CENTER)
+	# nella barra in alto: l'ultima cosa successa scritta in chiaro, lo stato del turno e il tasto Avanti.
+	# Niente riquadri sopra il tavolo.
+	var x0 := 300.0 if w > 1100 else 14.0
+	if w <= 1100:
+		# in verticale il titolo lascia il posto alla riga dell'ultima mossa
+		for c in barra.get_children():
+			if c is Label and c.text == "FAMILY BUSINESS":
+				c.queue_free()
+	var aw := 150.0 if attendi else 0.0
+	var box_w := bx - x0 - 12 - aw
+	var box := _pan(barra, x0, 6, box_w, ALTO - 12, Color(0.13, 0.08, 0.08), ORO if attendi else Color(0.35, 0.25, 0.25), 2, 8)
+	var riga1: String = banner if banner != "" else (ultimo_testo if ultimo_testo != "" else _testo_stato())
+	_rtl(box, 10, 4, box_w - 20, 46, riga1, 18, ORO2 if (banner != "" or attendi) else AVORIO)
+	_lab(box, 10, ALTO - 38, box_w - 20, _testo_stato() if (banner != "" or ultimo_testo != "") else "", 15, ROSSO2 if int(S["guerra"]) > 0 else GRIGIO, font_m)
+	if attendi:
+		box.gui_input.connect(func(e):
+			if (e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT) or (e is InputEventScreenTouch and e.pressed):
+				_avanti())
+		_btn(barra, bx - aw - 4, 8, aw, ALTO - 16, "Avanti", _avanti, ROSSO, 24)
 	# famiglie
 	var n := int(S["n"])
 	var tav := Rect2()
@@ -1678,12 +1731,19 @@ func _ov_fine(w: float, h: float) -> void:
 
 func _ov_menu(w: float, h: float) -> void:
 	var pw := minf(560.0, w - 20)
-	var ph := 470.0
+	var ph := 540.0
 	var p := _finestra(w, h, pw, ph, "Menu")
 	var y := 80.0
 	_btn(p, 30, y, pw - 60, 56, "Torna al tavolo", func():
 		overlay = ""
 		sporco = true, VERDE, 22)
+	y += 66
+	_btn(p, 30, y, pw - 60, 56, "Tasto Avanti dopo ogni mossa del computer: " + ("sì" if passo_passo else "no"), func():
+		passo_passo = not passo_passo
+		if not passo_passo:
+			attendi = false
+		_salva_impostazioni()
+		sporco = true, VERDE if passo_passo else PANNELLO2, 20)
 	y += 66
 	_btn(p, 30, y, pw - 60, 56, "Vista dall'inizio (centra il tavolo)", func():
 		t3d.adatta()
@@ -1848,6 +1908,10 @@ func _prova(cosa: String) -> void:
 					t3d.bersaglio = Vector3(float(cc[3]), 0, float(cc[4]))
 				t3d._camera()
 				da_adattare = false
+			if par.has("avanti"):
+				nreg_visti = int(S.get("nreg", 0)) - 2
+				_aggiorna_ultimo()
+				attendi = true
 			if par.has("carta"):
 				mostra_carta = {"c": str(par["carta"]), "testo": "Lucky gioca contro Stefano", "t": 999.0}
 			if cosa == "fine":
