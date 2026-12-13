@@ -10,9 +10,9 @@ signal mafioso_toccato(id: int)
 signal famiglia_toccata(g: int)
 signal suono(n: String)
 
-const SCALA := 0.42          # altezza di una miniatura
-const PASSO_LISTA := 0.34
-const PER_RIGA := 10
+const SCALA := 0.95          # altezza di una miniatura
+const PASSO_LISTA := 0.5
+const PER_RIGA := 8
 
 var S: Dictionary = {}
 var vp: SubViewport
@@ -41,15 +41,15 @@ var veloce := false          # replay: animazioni più rapide
 var bersaglio := Vector3(0, 0, 0.3)
 var yaw := 0.0
 var pitch := deg_to_rad(50.0)
-var dist := 8.5
+var dist := 11.5
 var tocco := ToccoMappa.new()
 var _trascina := false
 var _ruota := false
 var _premuto := Vector2.ZERO
 var _mosso := false
 
-const MURO_Z := -2.55
-const FOSSA := Vector3(3.3, 0, -2.75)
+const MURO_Z := -3.45
+const FOSSA := Vector3(4.7, 0, -3.2)
 
 func _ready() -> void:
 	stretch = true
@@ -80,8 +80,8 @@ func _ready() -> void:
 	mondo.add_child(sole)
 	# lampada sopra il tavolo, calda e morbida
 	var lampada := OmniLight3D.new()
-	lampada.position = Vector3(0, 4.5, 0)
-	lampada.omni_range = 11.0
+	lampada.position = Vector3(0, 6.0, 0)
+	lampada.omni_range = 15.0
 	lampada.light_energy = 0.75
 	lampada.light_color = Color(1.0, 0.85, 0.62)
 	mondo.add_child(lampada)
@@ -102,14 +102,14 @@ func _costruisci_tavolo() -> void:
 	# piano di panno verde con bordo di legno
 	var piano := MeshInstance3D.new()
 	var bm := BoxMesh.new()
-	bm.size = Vector3(9.4, 0.12, 6.6)
+	bm.size = Vector3(12.4, 0.12, 9.0)
 	piano.mesh = bm
 	piano.material_override = _mat(Color("1e3b2b"), 0.95)
 	piano.position.y = -0.06
 	mondo.add_child(piano)
 	var bordo := MeshInstance3D.new()
 	var bb := BoxMesh.new()
-	bb.size = Vector3(10.0, 0.16, 7.2)
+	bb.size = Vector3(13.0, 0.16, 9.6)
 	bordo.mesh = bb
 	bordo.material_override = _mat(Color("3b2416"), 0.6)
 	bordo.position.y = -0.1
@@ -124,7 +124,7 @@ func _costruisci_tavolo() -> void:
 	# il Muro
 	var muro := MeshInstance3D.new()
 	var mm := BoxMesh.new()
-	mm.size = Vector3(4.2, 1.15, 0.22)
+	mm.size = Vector3(4.8, 1.7, 0.26)
 	muro.mesh = mm
 	var mt := StandardMaterial3D.new()
 	mt.albedo_texture = load("res://assets/img/tavolo/mattoni.webp")
@@ -132,34 +132,34 @@ func _costruisci_tavolo() -> void:
 	mt.uv1_scale = Vector3(0.9, 0.9, 0.9)
 	mt.roughness = 0.9
 	muro.material_override = mt
-	muro.position = Vector3(-0.3, 0.575, MURO_Z - 0.2)
+	muro.position = Vector3(-0.3, 0.85, MURO_Z - 0.2)
 	mondo.add_child(muro)
 	# insegna Family Business sul muro
 	var ins := MeshInstance3D.new()
 	var qm := QuadMesh.new()
-	qm.size = Vector2(1.3, 0.62)
+	qm.size = Vector2(1.7, 0.81)
 	ins.mesh = qm
 	var mi := StandardMaterial3D.new()
 	mi.albedo_texture = load("res://assets/img/tavolo/insegna.webp")
 	mi.roughness = 0.8
 	ins.material_override = mi
-	ins.position = Vector3(-0.3, 0.82, MURO_Z - 0.085)
+	ins.position = Vector3(-0.3, 1.2, MURO_Z - 0.065)
 	mondo.add_child(ins)
 	var tit := Label3D.new()
 	tit.text = "LISTA NERA"
 	tit.font = load("res://assets/font/Limelight-Regular.ttf")
 	tit.font_size = 64
-	tit.pixel_size = 0.0032
+	tit.pixel_size = 0.0055
 	tit.modulate = Color("f0d38a")
 	tit.outline_size = 10
 	tit.outline_modulate = Color(0, 0, 0, 0.9)
 	tit.rotation_degrees = Vector3(-90, 0, 0)
-	tit.position = Vector3(-0.3, 0.01, MURO_Z + 1.05)
+	tit.position = Vector3(-0.3, 0.01, MURO_Z + 2.15)
 	mondo.add_child(tit)
 	# la fossa
 	var fossa := MeshInstance3D.new()
 	var fm := PlaneMesh.new()
-	fm.size = Vector2(1.5, 1.05)
+	fm.size = Vector2(2.3, 1.7)
 	fossa.mesh = fm
 	var mf := StandardMaterial3D.new()
 	mf.albedo_texture = load("res://assets/img/tavolo/fossa.webp")
@@ -169,21 +169,21 @@ func _costruisci_tavolo() -> void:
 	mondo.add_child(fossa)
 	var rip := MeshInstance3D.new()
 	var rm := QuadMesh.new()
-	rm.size = Vector2(0.7, 0.34)
+	rm.size = Vector2(1.1, 0.53)
 	rip.mesh = rm
 	var mr := StandardMaterial3D.new()
 	mr.albedo_texture = load("res://assets/img/tavolo/rip.webp")
 	rip.material_override = mr
 	rip.rotation_degrees = Vector3(-90, 0, 0)
-	rip.position = FOSSA + Vector3(0, 0.01, 0.75)
+	rip.position = FOSSA + Vector3(0, 0.01, 1.2)
 	mondo.add_child(rip)
 	segni_lista = Node3D.new()
 	mondo.add_child(segni_lista)
 	# luce rossa sulla Lista durante la guerra
 	luce_guerra = SpotLight3D.new()
-	luce_guerra.position = Vector3(-0.3, 3.2, MURO_Z + 1.4)
+	luce_guerra.position = Vector3(-0.3, 4.5, MURO_Z + 2.0)
 	luce_guerra.rotation_degrees = Vector3(-75, 0, 0)
-	luce_guerra.spot_range = 6.0
+	luce_guerra.spot_range = 8.0
 	luce_guerra.spot_angle = 32.0
 	luce_guerra.light_color = Color(1.0, 0.25, 0.18)
 	luce_guerra.light_energy = 0.0
@@ -191,13 +191,13 @@ func _costruisci_tavolo() -> void:
 	# vampa del mitra
 	vampa = OmniLight3D.new()
 	vampa.light_color = Color(1.0, 0.75, 0.35)
-	vampa.omni_range = 2.5
+	vampa.omni_range = 4.0
 	vampa.light_energy = 0.0
 	mondo.add_child(vampa)
 	vampa_mesh = MeshInstance3D.new()
 	var sm := SphereMesh.new()
-	sm.radius = 0.035
-	sm.height = 0.07
+	sm.radius = 0.07
+	sm.height = 0.14
 	vampa_mesh.mesh = sm
 	var mv := StandardMaterial3D.new()
 	mv.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -233,7 +233,7 @@ func _nuova_mini(f: int) -> Node3D:
 	else:
 		var c := MeshInstance3D.new()
 		var cm := CapsuleMesh.new()
-		cm.radius = 0.07
+		cm.radius = 0.14
 		cm.height = SCALA
 		c.mesh = cm
 		c.position.y = SCALA / 2
@@ -242,12 +242,12 @@ func _nuova_mini(f: int) -> Node3D:
 	# basetta del colore della famiglia
 	var b := MeshInstance3D.new()
 	var cy := CylinderMesh.new()
-	cy.top_radius = 0.085
-	cy.bottom_radius = 0.095
-	cy.height = 0.03
+	cy.top_radius = 0.17
+	cy.bottom_radius = 0.19
+	cy.height = 0.05
 	b.mesh = cy
 	b.material_override = _mat(Dati.FAMIGLIE[f]["colore"], 0.5)
-	b.position.y = 0.015
+	b.position.y = 0.025
 	n.add_child(b)
 	return n
 
@@ -262,7 +262,7 @@ func _posto_famiglia(g: int, n: int) -> Transform3D:
 		5: angoli = [160.0, 210.0, 270.0, 330.0, 20.0]
 		_: angoli = [158.0, 200.0, 245.0, 295.0, 340.0, 22.0]
 	var a := deg_to_rad(float(angoli[g % angoli.size()]))
-	var p := Vector3(cos(a) * 3.6, 0, -sin(a) * 2.25 + 0.85)
+	var p := Vector3(cos(a) * 4.65, 0, -sin(a) * 3.0 + 1.15)
 	var t := Transform3D()
 	t.origin = p
 	# la famiglia guarda verso il centro del tavolo
@@ -273,14 +273,14 @@ func _posto_famiglia(g: int, n: int) -> Transform3D:
 func _pos_lista(i: int) -> Vector3:
 	var r := i / PER_RIGA
 	var c := i % PER_RIGA
-	return Vector3(-0.3 - (PER_RIGA - 1) * PASSO_LISTA / 2.0 + c * PASSO_LISTA, 0, MURO_Z + 0.22 + r * 0.42)
+	return Vector3(-0.3 - (PER_RIGA - 1) * PASSO_LISTA / 2.0 + c * PASSO_LISTA, 0, MURO_Z + 0.4 + r * 0.62)
 
 func _pos_fossa(k: int) -> Vector3:
 	# sdraiati in file di 3 (lunghi 0,42), a strati
-	var c := k % 3
-	var r := (k / 3) % 4
-	var s := k / 12
-	return FOSSA + Vector3(-0.45 + c * 0.45, 0.06 + s * 0.07, -0.34 + r * 0.19)
+	var c := k % 2
+	var r := (k / 2) % 4
+	var s := k / 8
+	return FOSSA + Vector3(-0.5 + c * 1.0, 0.1 + s * 0.13, -0.55 + r * 0.36)
 
 func imposta(stato: Dictionary, forza := false) -> void:
 	S = stato
@@ -321,7 +321,7 @@ func _ricostruisci() -> void:
 		basi[g] = base
 		var tappeto := MeshInstance3D.new()
 		var bm := BoxMesh.new()
-		bm.size = Vector3(1.25, 0.02, 1.15)
+		bm.size = Vector3(1.75, 0.02, 1.55)
 		tappeto.mesh = bm
 		var col: Color = Dati.FAMIGLIE[f]["colore"]
 		tappeto.material_override = _mat(col.darkened(0.55), 0.9)
@@ -329,7 +329,7 @@ func _ricostruisci() -> void:
 		base.add_child(tappeto)
 		var anello := MeshInstance3D.new()
 		var am := BoxMesh.new()
-		am.size = Vector3(1.37, 0.012, 1.27)
+		am.size = Vector3(1.9, 0.012, 1.7)
 		anello.mesh = am
 		var ma := StandardMaterial3D.new()
 		ma.albedo_color = Color("f0d38a")
@@ -345,18 +345,18 @@ func _ricostruisci() -> void:
 		et.text = "%s\n%s" % [S["gioc"][g]["nome"], Dati.FAMIGLIE[f]["nome"]]
 		et.font = load("res://assets/font/BarlowSemiCondensed-Bold.ttf")
 		et.font_size = 48
-		et.pixel_size = 0.0028
+		et.pixel_size = 0.0045
 		et.modulate = col.lightened(0.35)
 		et.outline_size = 8
 		et.outline_modulate = Color(0, 0, 0, 0.85)
 		et.rotation_degrees = Vector3(-90, 0, 0)
-		et.position = t * Vector3(0, 0.03, 0.78)
+		et.position = t * Vector3(0, 0.03, 1.08)
 		mondo.add_child(et)
 		et.set_meta("famiglia", g)
 		etichette.append(et)
 		for k in 9:
 			var id := f * 9 + k
-			var loc := Vector3(-0.38 + (k % 3) * 0.38, 0.02, -0.4 + (k / 3) * 0.33)
+			var loc := Vector3(-0.55 + (k % 3) * 0.55, 0.02, -0.55 + (k / 3) * 0.45)
 			pos_casa[id] = t * loc
 			var m := _nuova_mini(f)
 			m.position = pos_casa[id]
@@ -416,7 +416,7 @@ func _muovi(id: int, dove: Vector3, rot_y: float, subito: bool) -> void:
 	var dur := 0.65
 	tw.tween_method(func(t: float):
 		var p := da.lerp(dove, t)
-		p.y = sin(t * PI) * 0.5
+		p.y = sin(t * PI) * 0.8
 		m.position = p, 0.0, 1.0, dur).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	tw.parallel().tween_property(m, "rotation:y", rot_y, dur)
 
@@ -428,12 +428,12 @@ func _segni(n: int) -> void:
 		l.text = str(i + 1)
 		l.font = load("res://assets/font/Limelight-Regular.ttf")
 		l.font_size = 40
-		l.pixel_size = 0.003
+		l.pixel_size = 0.005
 		l.modulate = Color(1, 0.3, 0.25) if i < maxi(1, int(S["guerra"])) else Color(0.95, 0.88, 0.7, 0.75)
 		l.outline_size = 6
 		l.outline_modulate = Color(0, 0, 0, 0.8)
 		l.rotation_degrees = Vector3(-90, 0, 0)
-		l.position = _pos_lista(i) + Vector3(0, 0.012, 0.17)
+		l.position = _pos_lista(i) + Vector3(0, 0.012, 0.28)
 		segni_lista.add_child(l)
 
 func _metti_in_fossa(id: int, subito: bool) -> void:
@@ -489,7 +489,7 @@ func _inizia_sparo(a: Dictionary) -> void:
 	if dir.length() < 0.2:
 		dir = Vector3(0, 0, 1)
 	dir = dir.normalized()
-	var p := dove + dir * 0.95
+	var p := dove + dir * 1.7
 	if sicario:
 		sicario.visible = true
 		sicario.position = p
@@ -516,14 +516,14 @@ func adatta() -> void:
 	yaw = 0.0
 	pitch = deg_to_rad(50.0)
 	var asp := size.x / maxf(size.y, 1.0)
-	dist = 8.5 if asp > 1.25 else 8.5 * 1.25 / maxf(asp, 0.6)
+	dist = 11.5 if asp > 1.25 else 11.5 * 1.25 / maxf(asp, 0.6)
 	_camera()
 
 func _camera() -> void:
 	if cam == null:
 		return
 	pitch = clampf(pitch, deg_to_rad(15), deg_to_rad(88))
-	dist = clampf(dist, 2.0, 16.0)
+	dist = clampf(dist, 2.5, 22.0)
 	var dir := Vector3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch))
 	cam.position = bersaglio + dir * dist
 	cam.look_at(bersaglio, Vector3.UP)
@@ -533,8 +533,8 @@ func _sposta(rel: Vector2) -> void:
 	var dx := Vector3(cos(yaw), 0, -sin(yaw))
 	var dz := Vector3(sin(yaw), 0, cos(yaw))
 	bersaglio += (-dx * rel.x - dz * rel.y) * k
-	bersaglio.x = clampf(bersaglio.x, -5, 5)
-	bersaglio.z = clampf(bersaglio.z, -4, 4)
+	bersaglio.x = clampf(bersaglio.x, -7, 7)
+	bersaglio.z = clampf(bersaglio.z, -5, 5)
 
 ## mafioso (o famiglia) più vicino al punto toccato
 func _tocca(p: Vector2) -> void:
