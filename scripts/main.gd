@@ -1819,6 +1819,7 @@ func _prova(cosa: String) -> void:
 			posti_cfg = []
 			for i in n:
 				posti_cfg.append({"nome": (["Stefano"] + NOMI_IA)[i], "tipo": "umano" if (i == 0 and not par.has("tv")) else "ia", "livello": 1, "fam": i})
+			rng.seed = int(par.get("seme", "5"))
 			_nuova_partita()
 			vista3d = cosa != "partita2d"
 			# qualche mossa automatica per riempire la Lista
@@ -1853,8 +1854,31 @@ func _prova(cosa: String) -> void:
 				overlay = "fine"
 				S["vinc"] = 0
 	sporco = true
+	if par.has("spara"):
+		for i in 30:
+			await get_tree().process_frame
+		var id := -1
+		if par.has("pistola"):
+			for k in 54:
+				if int(S["maf"][k]) == 0 and Regole.padrone(S, k) != 0:
+					id = k
+					break
+		elif true:
+			if S["lista"].is_empty():
+				for k in 54:
+					if int(S["maf"][k]) == 0 and Regole.padrone(S, k) == 1:
+						Regole._metti(S, k)
+						break
+				t3d.imposta(S)
+				await get_tree().create_timer(1.0).timeout
+			id = S["lista"][0]
+			S["lista"].remove_at(0)
+		if id >= 0:
+			S["maf"][id] = 2
+			t3d.imposta(S)
+		await get_tree().create_timer(float(par["spara"])).timeout
 	if par.has("foto"):
-		for i in 40:
+		for i in (2 if par.has("spara") else 40):
 			await get_tree().process_frame
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png(str(par["foto"]))

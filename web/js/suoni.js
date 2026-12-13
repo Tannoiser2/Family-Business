@@ -59,6 +59,7 @@ const SUONI = {
   lista: () => { legno(0, 0.3, 500); nota(110, 0, 0.12, 'sine', 0.07); },
   risposta: () => { fruscio(0, 0.12); nota(523, 0.05, 0.12, 'triangle', 0.07); nota(784, 0.15, 0.2, 'triangle', 0.07); },
   raffica: () => raffica(),
+  sparo: () => { raffica(1); nota(55, 0, 0.18, 'sine', 0.08); },
   guerra: () => { [392, 370, 349, 330].forEach((f, i) => nota(f, i * 0.16, 0.3, 'sawtooth', 0.05)); },
   turno: () => { nota(660, 0, 0.12, 'sine', 0.09); nota(990, 0.12, 0.22, 'sine', 0.09); },
   vittoria: () => { [523, 659, 784, 1046].forEach((f, i) => nota(f, i * 0.14, 0.5, 'triangle', 0.1)); },

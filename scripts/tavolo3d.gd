@@ -2,7 +2,9 @@ class_name Tavolo3D
 extends SubViewportContainer
 ## Il tavolo in 3D: il Muro di mattoni, la Lista nera schierata contro il Muro, le famiglie con le loro
 ## miniature (fisse, con il loro orientamento: niente cartonati girati verso la camera), la fossa dei morti.
-## Quando un mafioso muore arriva il sicario con il mitra: raffica, il mafioso cade e finisce nella fossa.
+## Quando un mafioso muore arriva il sicario (personaggio animato con rig Mixamo): contro il Muro falcia
+## con il mitra (PPSh, animazione «Firing Rifle»), per l'Esecuzione spara un colpo di pistola (M1911);
+## la vittima viene colpita, cade in avanti e finisce nella fossa.
 ## Mouse: trascina = sposta, tasto destro = ruota e inclina, rotella = zoom.
 ## iPad: un dito sposta, due dita zoom, rotazione nel verso delle dita e inclinazione.
 
@@ -27,6 +29,13 @@ var coda: Array = []         # animazioni in attesa
 var anim_t := 0.0
 var anim_cur := {}
 var sicario: Node3D
+var sic_anim: AnimationPlayer
+var sic_mitra: Node3D
+var sic_pistola: Node3D
+var sic_bocca_mitra: Marker3D
+var sic_bocca_pistola: Marker3D
+const SIC_ALTEZZA := 1.9          # altezza del modello del sicario
+const SIC_YAW := deg_to_rad(13.0) # di quanto il mitra punta a destra rispetto al davanti del sicario
 var vampa: OmniLight3D
 var vampa_mesh: MeshInstance3D
 var segni_lista: Node3D
@@ -207,7 +216,7 @@ func _costruisci_tavolo() -> void:
 	# vampa del mitra
 	vampa = OmniLight3D.new()
 	vampa.light_color = Color(1.0, 0.75, 0.35)
-	vampa.omni_range = 4.0
+	vampa.omni_range = 2.6
 	vampa.light_energy = 0.0
 	mondo.add_child(vampa)
 	vampa_mesh = MeshInstance3D.new()
@@ -233,11 +242,65 @@ func _carica_modelli() -> void:
 			var sc = doc.generate_scene(st)
 			if sc:
 				modelli[n] = sc
-	if modelli.has("sicario"):
-		sicario = modelli["sicario"].duplicate()
-		sicario.scale = Vector3.ONE * SCALA * 1.25
-		sicario.visible = false
-		mondo.add_child(sicario)
+	_carica_sicario()
+
+func _glb(nome: String) -> Node3D:
+	var p := "res://assets/modelli/%s.modello" % nome
+	if not FileAccess.file_exists(p):
+		return null
+	var doc := GLTFDocument.new()
+	var st := GLTFState.new()
+	if doc.append_from_buffer(FileAccess.get_file_as_bytes(p), "", st) != OK:
+		return null
+	return doc.generate_scene(st)
+
+func _carica_sicario() -> void:
+	sicario = _glb("sicario_anim")
+	if sicario == null:
+		if modelli.has("sicario"):
+			sicario = modelli["sicario"].duplicate()
+			sicario.scale = Vector3.ONE * SCALA * 1.25
+			sicario.visible = false
+			mondo.add_child(sicario)
+		return
+	sicario.scale = Vector3.ONE * SCALA * 1.15 / SIC_ALTEZZA
+	sicario.visible = false
+	mondo.add_child(sicario)
+	sic_anim = _trova_tipo(sicario, "AnimationPlayer")
+	var sk: Skeleton3D = _trova_tipo(sicario, "Skeleton3D")
+	if sic_anim:
+		for n in ["raffica", "raffica_lunga", "mira"]:
+			if sic_anim.has_animation(n):
+				sic_anim.get_animation(n).loop_mode = Animation.LOOP_LINEAR
+	if sk:
+		var mano := BoneAttachment3D.new()
+		mano.bone_name = "mixamorig_RightHand"
+		sk.add_child(mano)
+		# presa calcolata sulla posa «mira» (tools/converti_sicario.gd): canna verso la mano sinistra
+		var B := Basis(Vector3(-0.056839, -0.9952, -0.079665), Vector3(0.998214, -0.058117, 0.013816), Vector3(-0.018379, -0.078738, 0.996726))
+		sic_mitra = _glb("ppsh")
+		if sic_mitra:
+			sic_mitra.transform = Transform3D(B, Vector3(0.056065, 0.184355, 0.006689))
+			mano.add_child(sic_mitra)
+			sic_bocca_mitra = Marker3D.new()
+			sic_bocca_mitra.position = Vector3(-0.43, 0.03, 0)
+			sic_mitra.add_child(sic_bocca_mitra)
+		sic_pistola = _glb("m1911")
+		if sic_pistola:
+			sic_pistola.transform = Transform3D(B, Vector3(0.037397, 0.120539, 0.001304))
+			mano.add_child(sic_pistola)
+			sic_bocca_pistola = Marker3D.new()
+			sic_bocca_pistola.position = Vector3(-0.11, 0.035, 0)
+			sic_pistola.add_child(sic_bocca_pistola)
+
+func _trova_tipo(n: Node, t: String) -> Node:
+	if n.is_class(t):
+		return n
+	for c in n.get_children():
+		var x := _trova_tipo(c, t)
+		if x:
+			return x
+	return null
 
 func _nuova_mini(f: int) -> Node3D:
 	var n := Node3D.new()
@@ -400,11 +463,13 @@ func _aggiorna(subito := false) -> void:
 			_muovi(id, pos_casa[id], _rot_casa(id), subito)
 		stato_vis[id] = s
 	for id in nuovi_morti:
+		var era_libero := int(stato_vis[id]) == 0
 		stato_vis[id] = 2
 		if subito:
 			_metti_in_fossa(id, true)
 		else:
-			coda.append({"t": "spara", "id": id})
+			# chi muore fuori dalla Lista (Esecuzione) prende un colpo di pistola; contro il Muro, il mitra
+			coda.append({"t": "spara", "id": id, "pistola": era_libero})
 	_segni(lista.size())
 	luce_guerra.light_energy = 0.9 * int(S["guerra"])
 
@@ -458,11 +523,11 @@ func _metti_in_fossa(id: int, subito: bool) -> void:
 	morti_n += 1
 	if subito or veloce:
 		m.position = dove
-		m.rotation = Vector3(-PI / 2, PI / 2, 0)
+		m.rotation = Vector3(PI / 2, PI / 2, 0)
 		return
 	var tw := m.create_tween()
 	tw.tween_property(m, "position", dove, 0.6).set_trans(Tween.TRANS_SINE)
-	tw.parallel().tween_property(m, "rotation", Vector3(-PI / 2, PI / 2, 0), 0.6)
+	tw.parallel().tween_property(m, "rotation", Vector3(PI / 2, PI / 2, 0), 0.6)
 
 # ---------------------------------------------------------------- sparatoria
 func _process(d: float) -> void:
@@ -473,51 +538,85 @@ func _process(d: float) -> void:
 		anim_t = 0.0
 		_inizia_sparo(anim_cur)
 	anim_t += d * (2.5 if veloce else 1.0)
+	if sic_anim and veloce:
+		sic_anim.speed_scale = 2.5
 	var id := int(anim_cur["id"])
 	var m: Node3D = mini[id]
-	# raffica: vampa che lampeggia
-	if anim_t < 0.55:
-		var on := int(anim_t * 22.0) % 2 == 0
-		vampa.light_energy = 2.2 if on else 0.3
-		vampa_mesh.visible = on
-	else:
-		vampa.light_energy = 0.0
-		vampa_mesh.visible = false
-	# il mafioso cade all'indietro
-	if anim_t > 0.25 and anim_t < 0.65:
-		var k := (anim_t - 0.25) / 0.4
-		m.rotation.x = lerpf(0.0, -PI / 2 * 0.98, ease(k, 2.0))
-	if anim_t > 1.0:
+	var pistola: bool = anim_cur.get("pistola", false)
+	# fuoco: raffica di vampe (mitra) o un colpo solo (pistola), dalla bocca dell'arma
+	var bocca: Marker3D = sic_bocca_pistola if pistola else sic_bocca_mitra
+	if bocca and sicario and sicario.visible:
+		vampa.global_position = bocca.global_position
+		vampa_mesh.global_position = bocca.global_position
+	var on := false
+	if pistola:
+		on = anim_t > 0.42 and anim_t < 0.5
+	elif anim_t > 0.32 and anim_t < 0.95:
+		on = int(anim_t * 24.0) % 2 == 0
+	vampa.light_energy = 1.3 if on else 0.0
+	vampa_mesh.visible = on
+	if sic_anim and anim_t > 0.32 and not anim_cur.has("fuoco"):
+		anim_cur["fuoco"] = true
+		sic_anim.play("raffica", 0.12)
+		if pistola:
+			sic_anim.speed_scale = 0.6
+		suono.emit("sparo" if pistola else "raffica")
+	if sic_anim and anim_t > (0.62 if pistola else 0.98) and anim_cur.has("fuoco") and not anim_cur.has("fine_fuoco"):
+		anim_cur["fine_fuoco"] = true
+		sic_anim.speed_scale = 1.0
+		sic_anim.play("mira", 0.2)
+	# la vittima: colpita sobbalza all'indietro, poi crolla in avanti, sulla faccia
+	var colpo := 0.45
+	if anim_t > colpo and anim_t <= colpo + 0.15:
+		var k := (anim_t - colpo) / 0.15
+		m.rotation.x = lerpf(0.0, -0.22, ease(k, 0.5))
+	elif anim_t > colpo + 0.15 and anim_t <= colpo + 0.75:
+		var k := (anim_t - colpo - 0.15) / 0.6
+		m.rotation.x = lerpf(-0.22, PI / 2 * 0.97, ease(k, 2.4))
+	elif anim_t > colpo + 0.75 and anim_t <= colpo + 0.9:
+		var k := (anim_t - colpo - 0.75) / 0.15
+		m.rotation.x = PI / 2 * 0.97 - sin(k * PI) * 0.06
+	if anim_t > 1.65:
 		anim_cur = {}
 		_metti_in_fossa(id, false)
 		if coda.is_empty() and sicario:
 			var tw := create_tween()
-			tw.tween_interval(0.5)
+			tw.tween_interval(0.6)
 			tw.tween_callback(func(): if coda.is_empty() and anim_cur.is_empty(): sicario.visible = false)
 
 func _inizia_sparo(a: Dictionary) -> void:
 	var id := int(a["id"])
 	var m: Node3D = mini[id]
 	var dove := m.position
+	var pistola: bool = a.get("pistola", false)
 	# il sicario si mette davanti alla vittima, verso il centro del tavolo
 	var dir := (Vector3(0, 0, 0.6) - dove)
 	dir.y = 0
 	if dir.length() < 0.2:
 		dir = Vector3(0, 0, 1)
 	dir = dir.normalized()
-	var p := dove + dir * 2.3
+	var p := dove + dir * (1.8 if pistola else 2.5)
 	if sicario:
 		sicario.visible = true
 		sicario.position = p
-		sicario.look_at(Vector3(dove.x, 0, dove.z), Vector3.UP)
-		sicario.rotate_object_local(Vector3.UP, PI)
+		# guarda verso la vittima (il modello guarda verso +Z); il mitra punta un po' a destra del davanti
+		var verso := dove - p
+		sicario.rotation = Vector3(0, atan2(verso.x, verso.z) - SIC_YAW, 0)
+		if sic_mitra:
+			sic_mitra.visible = not pistola
+		if sic_pistola:
+			sic_pistola.visible = pistola
+		if sic_anim:
+			sic_anim.speed_scale = 1.0
+			sic_anim.play("mira", 0.0)
 	# la vittima guarda il sicario
 	m.look_at(Vector3(p.x, m.position.y, p.z), Vector3.UP)
 	m.rotate_object_local(Vector3.UP, PI)
-	var bocca := p + Vector3(0, SCALA * 0.62, 0) - dir * 0.4
-	vampa.position = bocca
-	vampa_mesh.position = bocca
-	suono.emit("raffica")
+	if sicario == null or sic_bocca_mitra == null:
+		var b := p + Vector3(0, SCALA * 0.62, 0) - dir * 0.4
+		vampa.position = b
+		vampa_mesh.position = b
+		suono.emit("raffica")
 
 func occupato() -> bool:
 	return not coda.is_empty() or not anim_cur.is_empty()
