@@ -17,8 +17,8 @@ Si gioca nel browser: <https://tannoiser2.github.io/Family-Business/> (e nella l
   Tregua che riparte se ci sono ancora le condizioni. Variante per due (guerra a 5) a scelta.
 - **Carte originali** dal modulo TTS, con i titoli rifatti in italiano nello stile originale
   (`tools/prepara_carte.py`); i nomi dei mafiosi restano quelli veri.
-- **Tavolo 3D**: il Muro di mattoni, la Lista nera schierata contro il Muro con i numeri, le famiglie con le
-  miniature Meshy (un modello per famiglia, basette del colore della famiglia), la fossa con i morti sdraiati.
+- **Tavolo 3D rotondo**: il Muro di mattoni, la Lista nera schierata contro il Muro con i numeri, le famiglie con le
+  miniature Meshy (un modello per famiglia, basette del colore della famiglia), la fossa con i morti sdraiati al centro del tavolo.
   Quando un mafioso muore arriva il sicario con il mitra: raffica, il mafioso cade e finisce nella fossa.
   Pezzi fermi con il loro orientamento, luce morbida. **Vista 2D** con le carte della Lista in fila.
   Mouse: trascina, rotella, tasto destro per ruotare/inclinare. iPad: un dito sposta, due dita zoom, rotazione

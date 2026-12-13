@@ -38,7 +38,7 @@ var etichette: Array = []
 var _chiave := ""
 var veloce := false          # replay: animazioni più rapide
 
-var bersaglio := Vector3(0, 0, 0.3)
+var bersaglio := Vector3(0, 0, 0.9)
 var yaw := 0.0
 var pitch := deg_to_rad(50.0)
 var dist := 11.0
@@ -49,7 +49,8 @@ var _premuto := Vector2.ZERO
 var _mosso := false
 
 const MURO_Z := -3.45
-const FOSSA := Vector3(4.65, 0, -3.25)
+const RAGGIO := 6.6
+const FOSSA := Vector3(0, 0, 1.25)
 
 func _ready() -> void:
 	stretch = true
@@ -99,21 +100,36 @@ func _mat(col: Color, rough := 0.85) -> StandardMaterial3D:
 	return m
 
 func _costruisci_tavolo() -> void:
-	# piano di panno verde con bordo di legno
+	# tavolo rotondo: panno verde con il bordo di legno
 	var piano := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = Vector3(12.4, 0.12, 9.0)
-	piano.mesh = bm
+	var cm := CylinderMesh.new()
+	cm.top_radius = RAGGIO
+	cm.bottom_radius = RAGGIO
+	cm.height = 0.12
+	cm.radial_segments = 96
+	piano.mesh = cm
 	piano.material_override = _mat(Color("1e3b2b"), 0.95)
 	piano.position.y = -0.06
 	mondo.add_child(piano)
 	var bordo := MeshInstance3D.new()
-	var bb := BoxMesh.new()
-	bb.size = Vector3(13.0, 0.16, 9.6)
-	bordo.mesh = bb
-	bordo.material_override = _mat(Color("3b2416"), 0.6)
-	bordo.position.y = -0.1
+	var tm := TorusMesh.new()
+	tm.inner_radius = RAGGIO - 0.08
+	tm.outer_radius = RAGGIO + 0.38
+	tm.rings = 96
+	bordo.mesh = tm
+	bordo.material_override = _mat(Color("3b2416"), 0.55)
+	bordo.position.y = -0.02
 	mondo.add_child(bordo)
+	var gamba := MeshInstance3D.new()
+	var gm := CylinderMesh.new()
+	gm.top_radius = RAGGIO + 0.15
+	gm.bottom_radius = RAGGIO - 0.4
+	gm.height = 0.5
+	gm.radial_segments = 96
+	gamba.mesh = gm
+	gamba.material_override = _mat(Color("2e1c12"), 0.6)
+	gamba.position.y = -0.37
+	mondo.add_child(gamba)
 	var pav := MeshInstance3D.new()
 	var pm := PlaneMesh.new()
 	pm.size = Vector2(60, 60)
@@ -262,7 +278,7 @@ func _posto_famiglia(g: int, n: int) -> Transform3D:
 		5: angoli = [160.0, 210.0, 270.0, 330.0, 20.0]
 		_: angoli = [158.0, 200.0, 245.0, 295.0, 340.0, 22.0]
 	var a := deg_to_rad(float(angoli[g % angoli.size()]))
-	var p := Vector3(cos(a) * 4.75, 0, -sin(a) * 3.0 + 1.2)
+	var p := Vector3(cos(a) * 4.45, 0, -sin(a) * 4.45 + 0.6)
 	var t := Transform3D()
 	t.origin = p
 	# la famiglia guarda verso il centro del tavolo
@@ -512,13 +528,13 @@ func evidenzia_famiglie(gs: Array) -> void:
 
 # ---------------------------------------------------------------- camera e input
 func adatta() -> void:
-	bersaglio = Vector3(0, 0, 0.3)
+	bersaglio = Vector3(0, 0, 0.9)
 	yaw = 0.0
 	pitch = deg_to_rad(50.0)
 	var asp := size.x / maxf(size.y, 1.0)
 	# tutto il tavolo (largo 12,4) dentro l'inquadratura, qualunque sia la forma della vista
 	var mezzo_h := atan(tan(deg_to_rad(cam.fov / 2.0)) * asp)
-	dist = maxf(3.9 / tan(deg_to_rad(cam.fov / 2.0)), 6.9 / tan(mezzo_h))
+	dist = maxf(4.6 / tan(deg_to_rad(cam.fov / 2.0)), 7.4 / tan(mezzo_h))
 	_camera()
 
 func _camera() -> void:
