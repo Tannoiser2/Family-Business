@@ -5,6 +5,7 @@ var main
 var passi := 0
 var ultimo := 0
 var fermo := 0
+var volo := 0
 func _initialize():
 	main = load("res://scenes/main.tscn").instantiate()
 	root.add_child(main)
@@ -18,8 +19,9 @@ func _process(_d):
 	if passi < 6 or main.S.is_empty():
 		return false
 	var S = main.S
+	if main.t3d.carta_in_moto(): volo += 1
 	if S["fase"] == "fine" or passi > 60 * 60 * 12:
-		print("FINE fase ", S["fase"], " mosse ", S["mosse"], " passi ", passi, " max fermo ", fermo)
+		print("FINE fase ", S["fase"], " mosse ", S["mosse"], " passi ", passi, " max fermo ", fermo, " volo ", volo)
 		return true
 	if int(S["mosse"]) != ultimo:
 		ultimo = int(S["mosse"])

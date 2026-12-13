@@ -52,10 +52,7 @@ var anim_cur := {}
 var sicario: Node3D
 var sic_anim: AnimationPlayer
 var sic_mitra: Node3D
-var sic_mano: Node3D
-var sic_mitra_loc := Transform3D()
-var sic_a_riposo := false
-var sic_braccia: SkeletonModifier3D = null
+var sic_armi: SkeletonModifier3D = null
 var sic_pistola: Node3D
 var sic_bocca_mitra: Marker3D
 var sic_bocca_pistola: Marker3D
@@ -269,43 +266,45 @@ func _carica_sicario() -> void:
 			sicario.visible = false
 			mondo.add_child(sicario)
 		return
-	sicario.scale = Vector3.ONE * SCALA * 1.15 / SIC_ALTEZZA
-	# il sicario sta sempre al centro del tavolo, a riposo, con il mitra lungo il corpo
+	# il sicario sta sempre al centro del tavolo, a riposo, con il mitra in mano
 	sicario.position = SIC_CASA
 	sicario.rotation = Vector3(0, SIC_RIPOSO_YAW, 0)
 	mondo.add_child(sicario)
 	sic_anim = _trova_tipo(sicario, "AnimationPlayer")
 	var sk: Skeleton3D = _trova_tipo(sicario, "Skeleton3D")
+	# scala: l'altezza (testa) nella posa di riposo diventa quella giusta sul tavolo
+	var alto := SIC_ALTEZZA
+	if sk and sk.find_bone("mixamorig_Head") >= 0:
+		var testa := sicario.global_transform.affine_inverse() * (sk.global_transform * sk.get_bone_global_rest(sk.find_bone("mixamorig_Head")).origin)
+		if testa.y > 0.0:
+			alto = testa.y * 1.1
+	sicario.scale = Vector3.ONE * SCALA * 1.15 / alto
 	if sic_anim:
-		for n in ["raffica", "raffica_lunga", "mira", "riposo"]:
+		for n in ["mira", "riposo"]:
 			if sic_anim.has_animation(n):
 				sic_anim.get_animation(n).loop_mode = Animation.LOOP_LINEAR
 	if sk:
-		var mano := BoneAttachment3D.new()
-		mano.bone_name = "mixamorig_RightHand"
-		sk.add_child(mano)
-		sic_mano = mano
-		sic_braccia = preload("res://scripts/braccia_giu.gd").new()
-		sk.add_child(sic_braccia)
-		# presa calcolata sulla posa «mira» (tools/converti_sicario.gd): canna verso la mano sinistra
-		var B := Basis(Vector3(-0.056839, -0.9952, -0.079665), Vector3(0.998214, -0.058117, 0.013816), Vector3(-0.018379, -0.078738, 0.996726))
+		var alt_mondo := SCALA * 1.15
+		sic_armi = preload("res://scripts/armi_sicario.gd").new()
+		sk.add_child(sic_armi)
 		sic_mitra = _glb("ppsh")
 		if sic_mitra:
 			_schiarisci(sic_mitra)
-			sic_mitra.transform = _presa(B, Vector3(0.056065, 0.184355, 0.006689), Vector3(0.13, -0.05, 0), ARMA_X)
-			mano.add_child(sic_mitra)
-			sic_mitra_loc = sic_mitra.transform
+			mondo.add_child(sic_mitra)
 			sic_bocca_mitra = Marker3D.new()
 			sic_bocca_mitra.position = Vector3(-0.43, 0.03, 0)
 			sic_mitra.add_child(sic_bocca_mitra)
 		sic_pistola = _glb("m1911")
 		if sic_pistola:
 			_schiarisci(sic_pistola)
-			sic_pistola.transform = _presa(B, Vector3(0.037397, 0.120539, 0.001304), Vector3(0.065, -0.035, 0), ARMA_X * 1.5)
-			mano.add_child(sic_pistola)
+			mondo.add_child(sic_pistola)
 			sic_bocca_pistola = Marker3D.new()
 			sic_bocca_pistola.position = Vector3(-0.11, 0.035, 0)
 			sic_pistola.add_child(sic_bocca_pistola)
+		sic_armi.set("mitra", sic_mitra)
+		sic_armi.set("pistola", sic_pistola)
+		sic_armi.set("scala_mitra", alt_mondo / 1.8 * ARMA_X)
+		sic_armi.set("scala_pistola", alt_mondo / 1.8 * ARMA_X * 1.5)
 	_sicario_riposo(true)
 
 ## arma ingrandita di k tenendo fermo il punto dell'impugnatura nella mano
@@ -323,34 +322,14 @@ func _sicario_riposo(subito := false) -> void:
 	if sic_anim:
 		sic_anim.speed_scale = 1.0
 		sic_anim.play("riposo" if sic_anim.has_animation("riposo") else "mira", 0.0 if subito else 0.4)
-	sic_a_riposo = true
-	if sic_braccia:
-		sic_braccia.set("attivo", true)
+	if sic_armi:
+		sic_armi.set("modo", "riposo")
+	sicario.position = SIC_CASA
 	if subito:
 		sicario.rotation.y = SIC_RIPOSO_YAW
 		return
 	var tw := sicario.create_tween()
 	tw.tween_property(sicario, "rotation:y", SIC_RIPOSO_YAW, 0.6).set_trans(Tween.TRANS_SINE)
-
-## a riposo il mitra pende dalla mano destra, canna in giù lungo la gamba
-func _mitra_lungo_il_corpo() -> void:
-	if not sic_a_riposo or sic_mitra == null or sic_mano == null or not sicario.visible:
-		return
-	var imp := Vector3(0.13, -0.05, 0)
-	var presa := sic_mano.global_transform * (sic_mitra_loc * imp)
-	var s := sic_mitra.global_basis.get_scale().x
-	var sb := sicario.global_basis.orthonormalized()
-	var avanti := sb.z
-	var destra := -sb.x
-	if sic_braccia:
-		sic_braccia.set("avanti", avanti)
-		sic_braccia.set("destra", destra)
-	# asse X dell'arma (opposto alla canna) verso l'alto: la canna punta a terra, un po' in fuori
-	var x := (Vector3.UP * 1.0 + destra * 0.18 - avanti * 0.12).normalized()
-	var y := (avanti - x * avanti.dot(x)).normalized()
-	var z := x.cross(y)
-	var B := Basis(x, y, z).scaled(Vector3.ONE * s)
-	sic_mitra.global_transform = Transform3D(B, presa - B * imp)
 
 func _presa(B: Basis, origine: Vector3, impugnatura: Vector3, k: float) -> Transform3D:
 	var punto := origine + B * impugnatura
@@ -412,10 +391,10 @@ func _posto_famiglia(g: int, n: int) -> Transform3D:
 	var angoli := []
 	match n:
 		2: angoli = [200.0, 340.0]
-		3: angoli = [170.0, 270.0, 10.0]
-		4: angoli = [165.0, 230.0, 310.0, 15.0]
-		5: angoli = [160.0, 210.0, 270.0, 330.0, 20.0]
-		_: angoli = [158.0, 200.0, 245.0, 295.0, 340.0, 22.0]
+		3: angoli = [180.0, 270.0, 0.0]
+		4: angoli = [174.0, 236.0, 304.0, 6.0]
+		5: angoli = [170.0, 220.0, 270.0, 320.0, 10.0]
+		_: angoli = [168.0, 209.0, 250.0, 290.0, 331.0, 12.0]
 	var a := deg_to_rad(float(angoli[g % angoli.size()]))
 	var p := Vector3(cos(a) * 4.45, 0, -sin(a) * 4.45 + 0.6)
 	var t := Transform3D()
@@ -779,7 +758,6 @@ func _tomba(id: int) -> Node3D:
 # ---------------------------------------------------------------- sparatoria
 func _process(d: float) -> void:
 	_vola_carte(d)
-	_mitra_lungo_il_corpo()
 	if attesa_sparo > 0.0:
 		attesa_sparo -= d
 		return
@@ -802,7 +780,7 @@ func _process(d: float) -> void:
 		vampa_mesh.global_position = bocca.global_position
 	var on := false
 	if pistola:
-		on = anim_t > 0.42 and anim_t < 0.5
+		on = anim_t > 0.58 and anim_t < 0.66
 	elif anim_t > 0.32 and anim_t < 0.95:
 		on = int(anim_t * 24.0) % 2 == 0
 	vampa.light_energy = 1.3 if on else 0.0
@@ -819,18 +797,15 @@ func _process(d: float) -> void:
 	# contro il Muro il mitra sventaglia
 	if not pistola and sicario and anim_cur.has("fuoco") and not anim_cur.has("fine_fuoco"):
 		sicario.rotation.y = float(anim_cur.get("yaw", sicario.rotation.y)) + sin((anim_t - 0.32) * 9.0) * 0.14
-	if sic_anim and anim_t > 0.32 and not anim_cur.has("fuoco"):
+		# rinculo della raffica
+		sicario.position = SIC_CASA + Vector3(randf_range(-1, 1), 0, randf_range(-1, 1)) * 0.012
+	if anim_t > (0.56 if pistola else 0.32) and not anim_cur.has("fuoco"):
 		anim_cur["fuoco"] = true
-		sic_anim.play("raffica", 0.12)
-		if pistola:
-			sic_anim.speed_scale = 0.6
 		suono.emit("sparo" if pistola else "raffica")
-	if sic_anim and anim_t > (0.62 if pistola else 0.98) and anim_cur.has("fuoco") and not anim_cur.has("fine_fuoco"):
+	if anim_t > (0.72 if pistola else 0.98) and anim_cur.has("fuoco") and not anim_cur.has("fine_fuoco"):
 		anim_cur["fine_fuoco"] = true
-		sic_anim.speed_scale = 1.0
-		sic_anim.play("mira", 0.2)
 	# la vittima: colpita sobbalza all'indietro, poi crolla in avanti, sulla faccia
-	var colpo := 0.45
+	var colpo := 0.62 if pistola else 0.45
 	if anim_t > colpo and anim_t <= colpo + 0.15:
 		var k := (anim_t - colpo) / 0.15
 		m.rotation.x = lerpf(0.0, -0.22, ease(k, 0.5))
@@ -856,11 +831,8 @@ func _inizia_sparo(a: Dictionary) -> void:
 	var m: Node3D = mini[id]
 	var dove := m.position
 	var pistola: bool = a.get("pistola", false)
-	sic_a_riposo = false
-	if sic_braccia:
-		sic_braccia.set("attivo", false)
-	if sic_mitra:
-		sic_mitra.transform = sic_mitra_loc
+	if sic_armi:
+		sic_armi.set("modo", "pistola" if pistola else "mitra")
 	# il sicario resta al centro del tavolo: si gira verso la vittima
 	# (Muro: sventaglia il mitra; nella famiglia: prende la pistola)
 	var p := SIC_CASA
@@ -871,7 +843,7 @@ func _inizia_sparo(a: Dictionary) -> void:
 	dir = dir.normalized()
 	if sicario:
 		var verso := dove - p
-		var yaw := atan2(verso.x, verso.z) - SIC_YAW
+		var yaw := atan2(verso.x, verso.z)
 		# la rotazione più corta
 		yaw = sicario.rotation.y + wrapf(yaw - sicario.rotation.y, -PI, PI)
 		a["yaw"] = yaw
@@ -883,7 +855,12 @@ func _inizia_sparo(a: Dictionary) -> void:
 			sic_pistola.visible = pistola
 		if sic_anim:
 			sic_anim.speed_scale = 1.0
-			sic_anim.play("mira", 0.25)
+			if pistola and sic_anim.has_animation("pistola"):
+				# estrae la pistola e tende il braccio verso la vittima
+				sic_anim.play("pistola", 0.2)
+				sic_anim.seek(0.15, true)
+			else:
+				sic_anim.play("mira", 0.25)
 	# la vittima guarda il sicario
 	m.look_at(Vector3(p.x, m.position.y, p.z), Vector3.UP)
 	m.rotate_object_local(Vector3.UP, PI)
@@ -1178,7 +1155,7 @@ func evidenzia_famiglie(gs: Array) -> void:
 
 # ---------------------------------------------------------------- camera e input
 func adatta() -> void:
-	bersaglio = Vector3(0, 0, 0.9)
+	bersaglio = Vector3(0, 0, 1.15)
 	yaw = 0.0
 	pitch = deg_to_rad(50.0)
 	var asp := size.x / maxf(size.y, 1.0)
