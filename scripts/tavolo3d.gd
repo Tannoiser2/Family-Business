@@ -88,7 +88,8 @@ func _ready() -> void:
 	stretch = true
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	vp = SubViewport.new()
-	vp.msaa_3d = Viewport.MSAA_4X
+	# sul browser (TV, iPad) basta l'antialiasing 2x: costa la metà
+	vp.msaa_3d = Viewport.MSAA_2X if OS.has_feature("web") else Viewport.MSAA_4X
 	vp.handle_input_locally = false
 	add_child(vp)
 	mondo = Node3D.new()
@@ -110,6 +111,10 @@ func _ready() -> void:
 	sole.rotation_degrees = Vector3(-62, -28, 0)
 	sole.shadow_enabled = true
 	sole.shadow_opacity = 0.5
+	# un'unica mappa d'ombra (niente cascate): il tavolo è piccolo, e il browser della TV ringrazia
+	sole.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+	sole.directional_shadow_max_distance = 30.0
+	sole.shadow_blur = 1.5
 	mondo.add_child(sole)
 	# lampada sopra il tavolo, calda e morbida
 	var lampada := OmniLight3D.new()
@@ -234,7 +239,7 @@ func _costruisci_tavolo() -> void:
 	mondo.add_child(vampa_mesh)
 
 func _carica_modelli() -> void:
-	for n in ["newyork", "murder", "capone", "rapinatori", "purple", "moran", "sicario"]:
+	for n in ["newyork", "murder", "capone", "rapinatori", "purple", "moran"]:
 		var p := "res://assets/modelli/%s.modello" % n
 		if not FileAccess.file_exists(p):
 			continue
@@ -1161,7 +1166,7 @@ func adatta() -> void:
 	var asp := size.x / maxf(size.y, 1.0)
 	# tutto il tavolo (largo 12,4) dentro l'inquadratura, qualunque sia la forma della vista
 	var mezzo_h := atan(tan(deg_to_rad(cam.fov / 2.0)) * asp)
-	dist = maxf(4.6 / tan(deg_to_rad(cam.fov / 2.0)), 7.4 / tan(mezzo_h))
+	dist = maxf(4.9 / tan(deg_to_rad(cam.fov / 2.0)), 7.4 / tan(mezzo_h))
 	_camera()
 
 func _camera() -> void:

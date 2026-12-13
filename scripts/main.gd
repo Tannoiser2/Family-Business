@@ -80,6 +80,9 @@ var inviato := false
 var prova_tv := false
 
 func _ready() -> void:
+	# nel browser (TV, telefono) 45 fotogrammi al secondo bastano: le animazioni restano fluide e la GPU lavora meno
+	if OS.has_feature("web"):
+		Engine.max_fps = 45
 	rng.randomize()
 	font_t = load("res://assets/font/Limelight-Regular.ttf")
 	font_d = load("res://assets/font/Federo-Regular.ttf")
