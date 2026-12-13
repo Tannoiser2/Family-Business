@@ -32,6 +32,12 @@ var par := {}
 var modo := "locale"          # locale, online, tv
 var posti_cfg: Array = []     # {"nome", "tipo": umano/ia/casa/telefono, "livello", "fam"}
 var soglia_due := true        # in due la guerra parte a 5
+var tempo_risposta := 8        # secondi per rispondere a una carta (0 = si chiede a uno alla volta)
+const TEMPI := [5, 8, 12, 20, 0]
+## finestra di risposta in corso: {id, t (secondi passati), durata, ai {g: [quando, carta]}, passati {g: true}}
+var fin := {}
+var barra_tempo: Control = null
+var barra_tempo_w := 0.0
 
 # partita
 var S: Dictionary = {}
@@ -112,6 +118,7 @@ func _ready() -> void:
 	if ji is Dictionary:
 		vista3d = bool(ji.get("3d", true))
 		passo_passo = bool(ji.get("passo", true))
+		tempo_risposta = int(ji.get("tempo", 8))
 	posti_cfg = [
 		{"nome": "Stefano", "tipo": "umano", "livello": 1, "fam": -1},
 		{"nome": "Lucky", "tipo": "ia", "livello": 1, "fam": -1},
@@ -153,7 +160,7 @@ func _cambio_dimensioni() -> void:
 	sporco = true
 
 func _salva_impostazioni() -> void:
-	var j := JSON.stringify({"3d": vista3d, "passo": passo_passo})
+	var j := JSON.stringify({"3d": vista3d, "passo": passo_passo, "tempo": tempo_risposta})
 	if rete.web:
 		rete.salva("fb_impostazioni", j)
 	else:
@@ -185,10 +192,116 @@ func _process(d: float) -> void:
 	if not replay.is_empty():
 		_passo_replay(d)
 	elif schermo == "partita" and not ospite and not S.is_empty() and passa_a < 0 and (overlay == "" or overlay == "risposta_attesa"):
-		_controllo(d)
+		if _a_tempo():
+			_gestisci_finestra(d)
+		else:
+			_controllo(d)
+	elif schermo == "partita" and ospite and _a_tempo():
+		_tempo_ospite(d)
+	_aggiorna_tempo()
 	if sporco:
 		sporco = false
 		_ridisegna()
+
+# ============================================================================ finestra di risposta a tempo
+## quando qualcuno gioca una carta che si può fermare parte il tempo: chiunque abbia la carta giusta
+## può rispondere (vince il primo); se nessuno risponde entro il tempo la carta ha effetto.
+## Nel tutorial e quando più umani si passano lo stesso schermo si chiede invece a uno alla volta.
+func _a_tempo() -> bool:
+	if S.is_empty() or S["fase"] != "risposta" or tutorial >= 0:
+		return false
+	if int(S["opz"].get("tempo", 0)) <= 0:
+		return false
+	return _umani_schermo() < 2
+
+func _umani_schermo() -> int:
+	var n := 0
+	for g in int(S["n"]):
+		if S["gioc"][g]["tipo"] == "umano" and S["gioc"][g]["vivo"]:
+			n += 1
+	return n
+
+func _durata() -> float:
+	return float(S["opz"].get("tempo", 8))
+
+func _chi_ha_giocato() -> int:
+	return int(S["pend"]["m"]["g"]) if S["fase"] == "risposta" else -1
+
+## gli umani (allo schermo, ai telefoni, online) che possono ancora lasciar correre
+func _umani_in_attesa() -> Array:
+	var r := []
+	for g in int(S["n"]):
+		if g == _chi_ha_giocato() or not S["gioc"][g]["vivo"] or S["gioc"][g]["tipo"] == "ia":
+			continue
+		if not fin.get("passati", {}).has(g):
+			r.append(g)
+	return r
+
+func _apri_finestra(id: int) -> void:
+	fin = {"id": id, "t": 0.0, "durata": _durata(), "ai": {}, "passati": {}}
+	attendi = false
+	var p: Dictionary = S["pend"]
+	var umani := 0
+	for g in int(S["n"]):
+		if g != _chi_ha_giocato() and S["gioc"][g]["vivo"] and S["gioc"][g]["tipo"] != "ia":
+			umani += 1
+	var i := 0
+	for g in p["chi"]:
+		g = int(g)
+		if S["gioc"][g]["tipo"] == "ia":
+			var r := IA.rispondi(S, g, int(S["gioc"][g].get("livello", 1)), rng)
+			if r.get("t", "") == "risposta":
+				# il computer ci pensa un attimo (il bersaglio è un po' più svelto)
+				var quando := rng.randf_range(1.0, 2.3) + i * 0.3
+				fin["ai"][g] = [minf(quando, fin["durata"] * 0.75), r["c"]]
+		i += 1
+	# un solo umano che non ha niente per rispondere: non lo si fa aspettare
+	if umani == 1:
+		for g in int(S["n"]):
+			if g != _chi_ha_giocato() and S["gioc"][g]["vivo"] and S["gioc"][g]["tipo"] == "umano" and not Regole.puo_rispondere(S, g):
+				fin["passati"][g] = true
+
+func _gestisci_finestra(d: float) -> void:
+	var id := int(S["pend"].get("id", 0))
+	if int(fin.get("id", -1)) != id:
+		_apri_finestra(id)
+		sporco = true
+	if t3d.occupato() and vista3d:
+		return
+	fin["t"] = float(fin["t"]) + d
+	var tt := float(fin["t"])
+	for g in fin["ai"].keys():
+		if tt >= float(fin["ai"][g][0]):
+			var c: String = fin["ai"][g][1]
+			fin["ai"].erase(g)
+			if _esegui({"t": "risposta", "g": g, "c": c}):
+				fin = {}
+				return
+	var minimo := 0.9 if not par.has("veloce") else 0.0
+	if (_umani_in_attesa().is_empty() and fin["ai"].is_empty() and tt >= minimo) or tt >= float(fin["durata"]):
+		fin = {}
+		_esegui({"t": "scade", "g": -1})
+
+func _tempo_ospite(d: float) -> void:
+	var id := int(S["pend"].get("id", 0))
+	if int(fin.get("id", -1)) != id:
+		fin = {"id": id, "t": 0.0, "durata": _durata(), "ai": {}, "passati": {}}
+		sporco = true
+	fin["t"] = minf(float(fin["t"]) + d, float(fin["durata"]))
+
+## quanto resta (1 = tutto, 0 = scaduto); -1 se non c'è una finestra
+func frazione_tempo() -> float:
+	if not _a_tempo() or fin.is_empty():
+		return -1.0
+	return clampf(1.0 - float(fin["t"]) / maxf(float(fin["durata"]), 0.1), 0.0, 1.0)
+
+func _aggiorna_tempo() -> void:
+	var f := frazione_tempo()
+	t3d.tempo_freccia(f)
+	if barra_tempo != null and is_instance_valid(barra_tempo):
+		barra_tempo.visible = f >= 0.0
+		barra_tempo.size.x = barra_tempo_w * maxf(f, 0.0)
+		barra_tempo.color = ROSSO2 if f < 0.34 else ORO2
 
 ## computer e attese
 func _controllo(d: float) -> void:
@@ -226,9 +339,21 @@ func _controllo(d: float) -> void:
 
 func _esegui(m: Dictionary) -> bool:
 	var chi := int(m.get("g", -1))
+	# con la finestra a tempo «lascia correre» non chiude niente: si aspetta il tempo o gli altri
+	if not ospite and _a_tempo() and m.get("t", "") == "passo":
+		if chi < 0 or chi >= int(S["n"]) or chi == _chi_ha_giocato():
+			return false
+		if fin.is_empty():
+			_apri_finestra(int(S["pend"].get("id", 0)))
+		fin["passati"][chi] = true
+		sporco = true
+		return true
 	if not Regole.applica(S, m):
 		return false
 	_dopo_mossa()
+	if _a_tempo():
+		attendi = false
+		return true
 	# dopo una mossa del computer che ha cambiato qualcosa, si aspetta Avanti (se c'è un umano davanti allo schermo)
 	if passo_passo and chi >= 0 and chi < int(S["n"]) and S["gioc"][chi]["tipo"] == "ia" and S["fase"] != "fine" \
 			and not _umani_locali().is_empty() and ultimo_testo != "" and not par.has("veloce"):
@@ -288,9 +413,13 @@ func _eventi(ev: Array) -> void:
 				if int(e.get("b", -1)) >= 0:
 					t += " contro %s" % S["gioc"][int(e["b"])]["nome"]
 				mostra_carta = {"c": e["c"], "testo": t, "t": 3.2}
+				if vista3d and not par.has("veloce"):
+					t3d.lancia_carta(int(e["g"]), e["c"], int(e.get("b", -1)), tex_carta(e["c"]))
 			"risposta":
 				rete.suono("risposta")
 				mostra_carta = {"c": e["c"], "testo": "%s risponde!" % S["gioc"][int(e["g"])]["nome"], "t": 3.2}
+				if vista3d and not par.has("veloce"):
+					t3d.rispondi_carta(int(e["g"]), e["c"], tex_carta(e["c"]))
 			"lista":
 				rete.suono("lista")
 			"guerra":
@@ -365,6 +494,9 @@ func _io_decido() -> bool:
 		if S["fase"] == "risposta":
 			return ospite_priv.has("risp")
 		return int(S["turno"]) == vista
+	if _a_tempo():
+		return vista >= 0 and S["gioc"][vista]["tipo"] == "umano" and S["gioc"][vista]["vivo"] \
+			and vista != _chi_ha_giocato() and not fin.get("passati", {}).has(vista) and passa_a < 0
 	var a := Regole.attore(S)
 	return a >= 0 and S["gioc"][a]["tipo"] == "umano" and a == vista and passa_a < 0
 
@@ -427,6 +559,7 @@ func _nuova_partita() -> void:
 	var opz := {}
 	if gioc.size() == 2 and soglia_due:
 		opz["soglia"] = 5
+	opz["tempo"] = tempo_risposta
 	S = Regole.nuova(gioc, rng.randi() % 1000000, opz)
 	for i in gioc.size():
 		S["gioc"][i]["slot"] = i
@@ -496,8 +629,13 @@ func _privato(g: int) -> Dictionary:
 				op[c] = Regole.opzioni(S, g, c)
 		r["op"] = op
 		r["ordine"] = {"DGI": Regole.ordine_predefinito(S, g, "DGI"), "VEN": Regole.ordine_predefinito(S, g, "VEN")}
-	if S["fase"] == "risposta" and Regole.attore(S) == g:
-		r["risp"] = Regole.risposte_possibili(S, g)
+	if S["fase"] == "risposta":
+		if _a_tempo():
+			# tutti vedono la finestra (con o senza carte per rispondere): così non si scopre chi le ha
+			if g != _chi_ha_giocato() and S["gioc"][g]["vivo"]:
+				r["risp"] = Regole.risposte_possibili(S, g) if Regole.puo_rispondere(S, g) else []
+		elif Regole.attore(S) == g:
+			r["risp"] = Regole.risposte_possibili(S, g)
 	return r
 
 static func vela(testo: String, chiave: String) -> String:
@@ -706,7 +844,7 @@ func _tocca_carta(c: String) -> void:
 		sporco = true
 		return
 	if S["fase"] == "risposta":
-		var possibili: Array = ospite_priv.get("risp", []) if ospite else Regole.risposte_possibili(S, vista)
+		var possibili: Array = ospite_priv.get("risp", []) if ospite else (Regole.risposte_possibili(S, vista) if Regole.puo_rispondere(S, vista) or not _a_tempo() else [])
 		if c in possibili:
 			_manda({"t": "risposta", "g": vista, "c": c})
 		else:
@@ -714,7 +852,17 @@ func _tocca_carta(c: String) -> void:
 		return
 	scelta = {}
 	sel_carta = c if sel_carta != c else ""
+	# carta con bersaglio: si illuminano le famiglie e toccarne una è già la conferma
+	if sel_carta != "" and c in BERSAGLIO and S["fase"] == "turno":
+		var validi := []
+		for o in _opzioni_carta(c):
+			validi.append(int(o["b"]))
+		if not validi.is_empty():
+			scelta = {"c": c, "k": "b", "validi": validi}
+	_aggiorna_tavolo()
 	sporco = true
+
+const BERSAGLIO := ["CON", "CON_NP", "CON_NF", "CON_NN", "DOP", "PRI", "ESE", "BUS"]
 
 func _opzioni_carta(c: String) -> Array:
 	if ospite:
@@ -818,6 +966,10 @@ func _consiglio() -> void:
 	if S.is_empty() or not _io_decido() or ospite:
 		return
 	var m := IA.consiglio(S)
+	if S["fase"] == "risposta" and _a_tempo():
+		var rr := RandomNumberGenerator.new()
+		rr.seed = 1
+		m = IA.rispondi(S, vista, 2, rr) if Regole.puo_rispondere(S, vista) else {"t": "passo", "g": vista}
 	consiglio_m = m
 	consiglio_t = _spiega(m)
 	if m.get("t", "") == "gioca" or m.get("t", "") == "scarta":
@@ -1014,7 +1166,7 @@ func _img(padre: Control, tex: Texture2D, x: float, y: float, w: float, h: float
 func _carta(padre: Control, tex: Texture2D, x: float, y: float, w: float, cb: Callable, evid := false, spenta := false, sollevata := false) -> Control:
 	var h := w * 1.41
 	var c := Button.new()
-	c.position = Vector2(x, y - (24.0 if sollevata else 0.0))
+	c.position = Vector2(x, y - (24.0 if sollevata or evid else 0.0))
 	c.size = Vector2(w, h)
 	c.flat = true
 	c.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
@@ -1024,13 +1176,27 @@ func _carta(padre: Control, tex: Texture2D, x: float, y: float, w: float, cb: Ca
 	padre.add_child(c)
 	if evid or sollevata:
 		var bordo := Panel.new()
-		bordo.position = Vector2(-6, -6)
-		bordo.size = Vector2(w + 12, h + 12)
-		bordo.add_theme_stylebox_override("panel", _stile(Color(0, 0, 0, 0), ORO2, 4, 14))
+		var sp := 10.0 if evid else 6.0
+		bordo.position = Vector2(-sp, -sp)
+		bordo.size = Vector2(w + sp * 2, h + sp * 2)
+		var st := _stile(Color(0.94, 0.75, 0.3, 0.28) if evid else Color(0, 0, 0, 0), ORO2, 6 if evid else 4, 16)
+		if evid:
+			st.shadow_color = Color(1.0, 0.8, 0.3, 0.75)
+			st.shadow_size = 18
+		bordo.add_theme_stylebox_override("panel", st)
 		bordo.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		c.add_child(bordo)
-	var t := _img(c, tex, 0, 0, w, h, Color(0.55, 0.52, 0.5) if spenta else Color.WHITE)
+		if evid:
+			# carta che può rispondere: bordo d'oro che pulsa
+			var tw := bordo.create_tween().set_loops()
+			tw.tween_property(bordo, "modulate:a", 0.45, 0.55)
+			tw.tween_property(bordo, "modulate:a", 1.0, 0.55)
+	var t := _img(c, tex, 0, 0, w, h, Color(0.4, 0.38, 0.37) if spenta else Color.WHITE)
 	t.stretch_mode = TextureRect.STRETCH_SCALE
+	if evid:
+		var nastro := _pan(c, 0, h - 34, w, 34, Color(0.55, 0.06, 0.06, 0.92), ORO2, 2, 6)
+		nastro.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_lab(nastro, 0, 3, w, "RISPONDI", 20, ORO2, font_t, HORIZONTAL_ALIGNMENT_CENTER)
 	c.pressed.connect(func():
 		rete.suono("tocca")
 		cb.call())
@@ -1193,6 +1359,11 @@ func _schermo_nuova(w: float, h: float) -> void:
 			soglia_due = not soglia_due
 			sporco = true, VERDE if soglia_due else PANNELLO2, 18)
 		y += 50
+	_btn(p, x, y, 520, 42, "Tempo per rispondere alle carte: " + ("%d secondi" % tempo_risposta if tempo_risposta > 0 else "nessun limite (uno alla volta)"), func():
+		tempo_risposta = TEMPI[(TEMPI.find(tempo_risposta) + 1) % TEMPI.size()]
+		_salva_impostazioni()
+		sporco = true, PANNELLO2, 18)
+	y += 50
 	_rtl(p, x, y, cw, 80, "Tocca la famiglia per sceglierla (o lasciala a caso) e il tipo di giocatore per cambiarlo. Il computer gioca in tre livelli: facile, normale ed esperto.", 17, GRIGIO)
 	_btn(p, x, ph - 74, 220, 56, "Indietro", func():
 		schermo = "menu"
@@ -1389,6 +1560,22 @@ func _partita(w: float, h: float) -> void:
 	var riga1: String = banner if banner != "" else (ultimo_testo if ultimo_testo != "" else _testo_stato())
 	_rtl(box, 10, 4, box_w - 20, 46, riga1, 18, ORO2 if (banner != "" or attendi) else AVORIO)
 	_lab(box, 10, ALTO - 38, box_w - 20, _testo_stato() if (banner != "" or ultimo_testo != "") else "", 15, ROSSO2 if int(S["guerra"]) > 0 else GRIGIO, font_m)
+	# il tempo per rispondere scorre sotto la scritta
+	var fondo := ColorRect.new()
+	fondo.color = Color(0.25, 0.15, 0.15)
+	fondo.position = Vector2(8, ALTO - 20)
+	fondo.size = Vector2(box_w - 16, 6)
+	fondo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(fondo)
+	var bt := ColorRect.new()
+	bt.color = ORO2
+	bt.position = Vector2.ZERO
+	bt.size = Vector2(box_w - 16, 6)
+	bt.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	fondo.add_child(bt)
+	barra_tempo = bt
+	barra_tempo_w = box_w - 16
+	fondo.visible = _a_tempo()
 	if attendi:
 		box.gui_input.connect(func(e):
 			if (e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT) or (e is InputEventScreenTouch and e.pressed):
@@ -1574,7 +1761,7 @@ func _parte_bassa(w: float, h: float, basso: float, mano: Array, con_mano: bool)
 	var decido := _io_decido()
 	var risp := []
 	if S["fase"] == "risposta" and decido:
-		risp = ospite_priv.get("risp", []) if ospite else Regole.risposte_possibili(S, vista)
+		risp = ospite_priv.get("risp", []) if ospite else (Regole.risposte_possibili(S, vista) if Regole.puo_rispondere(S, vista) or not _a_tempo() else [])
 	for i in n:
 		var c: String = mano[i]
 		var cc := c
@@ -1587,6 +1774,13 @@ func _parte_bassa(w: float, h: float, basso: float, mano: Array, con_mano: bool)
 	var ax := w - aw - 10
 	var az := _pan(p, ax, 10, aw, basso - 20, PANNELLO, Color(0.35, 0.25, 0.25), 1, 10)
 	_azioni(az, aw, basso - 20)
+
+func risposte_vista() -> Array:
+	if ospite:
+		return ospite_priv.get("risp", [])
+	if _a_tempo() and not Regole.puo_rispondere(S, vista):
+		return []
+	return Regole.risposte_possibili(S, vista)
 
 func h_verticale() -> bool:
 	return size.y > size.x
@@ -1618,6 +1812,8 @@ func _azioni(az: Control, aw: float, ah: float) -> void:
 			t = "Mossa inviata..."
 		elif S["fase"] == "risposta":
 			t = "%s ha giocato %s: si aspettano le risposte." % [S["gioc"][int(S["pend"]["m"]["g"])]["nome"], Dati.nome_carta(S["pend"]["m"]["c"]).to_upper()]
+			if _a_tempo():
+				t += " Se nessuno risponde entro il tempo, la carta ha effetto."
 		_rtl(az, 12, y, aw - 24, ah - 20, t, 19, GRIGIO)
 		if sel_carta != "":
 			_rtl(az, 12, 90, aw - 24, ah - 100, "[b]%s[/b]\n%s" % [Dati.nome_carta(sel_carta), Dati.CARTE[sel_carta]["testo"]], 17, AVORIO)
@@ -1627,7 +1823,10 @@ func _azioni(az: Control, aw: float, ah: float) -> void:
 		var t := "[b]%s[/b] gioca [b]%s[/b]" % [S["gioc"][int(mm["g"])]["nome"], Dati.nome_carta(mm["c"]).to_upper()]
 		if mm.has("b"):
 			t += " contro [b]%s[/b]" % ("di te" if int(mm["b"]) == vista else S["gioc"][int(mm["b"])]["nome"])
-		t += ". Tocca una carta illuminata per rispondere."
+		if risposte_vista().is_empty():
+			t += ". Non hai carte per fermarla."
+		else:
+			t += ". Tocca la carta illuminata per rispondere" + (": vince chi risponde per primo." if _a_tempo() else ".")
 		_rtl(az, 12, y, aw - 24, ah - 120, t.replace("contro [b]di te[/b]", "contro [b]di te[/b]"), 18, AVORIO)
 		_btn(az, 12, ah - 108, aw - 24, 46, "Lascia correre", func(): _manda({"t": "passo", "g": vista}), PANNELLO2, 20)
 		_btn(az, 12, ah - 56, aw - 24, 46, "Consiglio", _consiglio, BLU, 18)
@@ -1636,11 +1835,8 @@ func _azioni(az: Control, aw: float, ah: float) -> void:
 		return
 	if not scelta.is_empty() and scelta.get("k", "") == "b":
 		var c: String = scelta["c"]
-		_rtl(az, 12, y, aw - 24, ah - 80, "[b]%s[/b]\nTocca la famiglia %s (pannello illuminato o una sua miniatura)." % [Dati.nome_carta(c).to_upper(), "bersaglio" if c != "BUS" else "da liberare"], 18, AVORIO)
-		_btn(az, 12, ah - 56, aw - 24, 46, "Annulla", func():
-			scelta = {}
-			_aggiorna_tavolo()
-			sporco = true, PANNELLO2, 20)
+		_rtl(az, 12, y, aw - 24, ah - 80, "[b]%s[/b]\n%s\n[color=#f0d38a]Tocca la famiglia %s: pannello illuminato o una sua miniatura.[/color]" % [Dati.nome_carta(c).to_upper(), Dati.CARTE[c]["testo"], "bersaglio" if c != "BUS" else "da liberare"], 16, AVORIO)
+		_btn(az, 12, ah - 56, aw - 24, 46, "Scarta", func(): _manda({"t": "scarta", "g": vista, "c": c}), PANNELLO2, 20)
 		return
 	if sel_carta == "":
 		_rtl(az, 12, y, aw - 24, ah - 130, "Tocca una carta della tua mano per giocarla o scartarla.", 19, AVORIO)
@@ -1938,6 +2134,19 @@ func _prova(cosa: String) -> void:
 				var m := IA.scegli(S, 1, r)
 				Regole.applica(S, m)
 				k += 1
+			if cosa == "risposta":
+				# avanti finché qualcuno gioca una carta che Stefano può fermare
+				var giri := 0
+				while giri < 600 and S["fase"] != "fine" and not (S["fase"] == "risposta" and Regole.puo_rispondere(S, 0)):
+					var m2 := IA.scegli(S, 1, r) if S["fase"] != "risposta" else {"t": "scade", "g": -1}
+					Regole.applica(S, m2)
+					giri += 1
+				_apri_finestra(int(S["pend"].get("id", 0)) if S["fase"] == "risposta" else 0)
+				fin["ai"] = {}
+				fin["t"] = float(par.get("t", "3"))
+				fin["durata"] = 9999.0 if par.has("ferma") else fin["durata"]
+				if par.has("ferma"):
+					S["opz"]["tempo"] = 9999
 			storia.append({"maf": S["maf"].duplicate(), "lista": S["lista"].duplicate(), "guerra": S["guerra"], "r": ""})
 			t3d.imposta(S, true)
 			t2d.imposta(S)
@@ -1972,6 +2181,15 @@ func _prova(cosa: String) -> void:
 	if par.has("spara"):
 		for i in 30:
 			await get_tree().process_frame
+		for i in 600:
+			if not t3d.occupato():
+				break
+			await get_tree().process_frame
+		if par.has("debug"):
+			for k in t3d.mini:
+				if t3d.mini[k].position.z < -2.0:
+					print("DBG lista vis ", k, " maf ", S["maf"][k], " pos ", t3d.mini[k].position, " in lista ", S["lista"].find(k))
+			print("DBG lista ", S["lista"])
 		var id := -1
 		if par.has("pistola"):
 			for k in 54:
@@ -1993,8 +2211,18 @@ func _prova(cosa: String) -> void:
 			S["maf"][id] = 2
 			t3d.imposta(S)
 		await get_tree().create_timer(float(par["spara"])).timeout
+	if par.has("vola"):
+		# prova della carta in volo: vola=secondi[,r] (r = arriva una risposta a metà)
+		for i in 30:
+			await get_tree().process_frame
+		var vv := str(par["vola"]).split(",")
+		t3d.lancia_carta(1, "CON", 0, tex_carta("CON"))
+		if vv.size() > 1:
+			await get_tree().create_timer(2.2).timeout
+			t3d.rispondi_carta(0, "POT", tex_carta("POT"))
+		await get_tree().create_timer(float(vv[0])).timeout
 	if par.has("foto"):
-		for i in (2 if par.has("spara") else 40):
+		for i in (2 if (par.has("spara") or par.has("vola")) else 40):
 			await get_tree().process_frame
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png(str(par["foto"]))

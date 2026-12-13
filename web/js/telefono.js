@@ -59,6 +59,19 @@ let scelta = null;     // {c, k:'b'|'x'|'y'|'ordine'|'famiglie', ...}
 let inviato = false;
 let stacca = [];
 let vista = '';
+let finId = null;
+let finInizio = 0;
+setInterval(aggiornaTempo, 100);
+function durataRisposta() { return Number(S()?.opz?.tempo || 0); }
+function aggiornaTempo() {
+  const b = document.querySelector('.tempo');
+  if (!b || !durataRisposta()) return;
+  const f = Math.max(0, 1 - (Date.now() - finInizio) / 1000 / durataRisposta());
+  b.firstElementChild.style.width = `${f * 100}%`;
+  b.classList.toggle('poco', f < 0.34);
+  const s = document.querySelector('.secondi');
+  if (s) s.textContent = `${Math.ceil(f * durataRisposta())} s`;
+}
 let selfie = carica('fb_selfie');
 
 function carica(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }
@@ -179,10 +192,14 @@ function ricevi(testo) {
   inviato = false;
   scelta = null;
   if (sel && !(priv.mano || []).includes(sel)) sel = '';
-  if ((toccaAMe() || devoRispondere()) && !primaTocca) {
+  const puoi = toccaAMe() || (devoRispondere() && priv.risp.length > 0);
+  if (puoi && !primaTocca) {
     suona('turno');
     try { navigator.vibrate?.(devoRispondere() ? [120, 80, 120] : 150); } catch (e) { /* ok */ }
   }
+  // tempo per rispondere: parte quando arriva la finestra
+  const id = d.S?.fase === 'risposta' ? d.S.pend?.id : null;
+  if (id !== finId) { finId = id; finInizio = Date.now(); }
   disegna();
 }
 
@@ -210,7 +227,7 @@ function disegna() {
   const f = g >= 0 ? s.gioc[g].fam : -1;
   let stato = '';
   if (s.fase === 'fine') stato = s.vinc >= 0 ? (s.vinc === g ? 'HAI VINTO!' : `Vince ${esc(nomeG(s.vinc))}`) : 'Pareggio';
-  else if (devoRispondere()) stato = 'PUOI RISPONDERE';
+  else if (devoRispondere()) stato = inviato ? 'Hai lasciato correre' : (priv.risp.length ? 'PUOI RISPONDERE' : 'Carta giocata');
   else if (toccaAMe()) stato = inviato ? 'Mossa inviata...' : 'TOCCA A TE';
   else stato = s.fase === 'risposta' ? 'Si aspettano le risposte' : `Turno di ${esc(nomeG(s.turno))}`;
   const guerra = s.guerra > 0 ? `<span class="guerra">GUERRA${s.guerra === 2 ? ' x2' : ''}</span>` : '';
@@ -237,7 +254,8 @@ function cartaHtml(c, i) {
   const giocabile = toccaAMe() && priv.op && priv.op[c];
   const spenta = (toccaAMe() && !giocabile) || (devoRispondere() && !priv.risp.includes(c));
   const primo = (priv.mano || []).indexOf(c) === i;
-  return `<button class="carta ${sel === c && primo ? 'sel' : ''} ${spenta ? 'spenta' : ''}" data-carta="${c}"><img src="${img(c)}" alt="${esc(CARTE[c]?.[0] || c)}"></button>`;
+  const buona = devoRispondere() && priv.risp.includes(c) && !inviato;
+  return `<button class="carta ${sel === c && primo ? 'sel' : ''} ${spenta ? 'spenta' : ''} ${buona ? 'buona' : ''}" data-carta="${c}" ><img src="${img(c)}" alt="${esc(CARTE[c]?.[0] || c)}">${buona ? '<span class="nastro">RISPONDI</span>' : ''}</button>`;
 }
 
 function pannello() {
@@ -253,6 +271,9 @@ function pannello() {
     const op = priv.op?.[sel];
     if (op && (sel === 'DGI' || sel === 'VEN')) {
       b = `<button class="bottone rosso" data-az="gioca">Gioca (ordine auto)</button><button class="bottone rosso" data-az="ordina">Scegli l'ordine</button>`;
+    } else if (op && BERSAGLIO.includes(sel)) {
+      // tocca la famiglia: è già la conferma
+      return `<div class="testo"><b>${esc(titolo)}</b>: ${esc(testo)}</div><div class="testo">Tocca la famiglia${sel === 'BUS' ? ' da liberare' : ' bersaglio'}:</div><div class="famb-riga">${op.map((o) => `<button class="bottone famb" style="border-color:${colG(o.b)}" data-az="b" data-v="${o.b}">${esc(nomeG(o.b))}<small>${vivi(o.b)} vivi</small></button>`).join('')}</div><div class="bottoni"><button class="bottone" data-az="scarta">Scarta</button></div>`;
     } else if (op) {
       b = `<button class="bottone rosso" data-az="gioca">Gioca</button>`;
     }
@@ -268,11 +289,14 @@ function finestraRisposta() {
   return `<div class="velo"><div class="finestra">
     <div class="titolo">${esc(nomeG(m.g))} gioca</div>
     <img class="giocata" src="${img(m.c)}" alt="">
-    <div class="testo"><b>${esc(CARTE[m.c]?.[0] || m.c)}</b>${contro}. Puoi rispondere:</div>
-    <div class="risposte">${priv.risp.map((c) => `<button class="carta" data-az="risp" data-v="${c}"><img src="${img(c)}" alt="${esc(CARTE[c][0])}"></button>`).join('')}</div>
-    <button class="bottone grande" data-az="passo">Lascia correre</button>
+    ${durataRisposta() ? '<div class="tempo"><div></div></div><div class="secondi piccolo"></div>' : ''}
+    <div class="testo"><b>${esc(CARTE[m.c]?.[0] || m.c)}</b>${contro}. ${inviato ? 'Hai lasciato correre: si aspettano gli altri.' : (priv.risp.length ? 'Tocca la carta per rispondere (vince chi risponde per primo):' : 'Non hai carte per fermarla.')}</div>
+    ${!inviato && priv.risp.length ? `<div class="risposte">${priv.risp.map((c) => `<button class="carta buona" data-az="risp" data-v="${c}"><img src="${img(c)}" alt="${esc(CARTE[c][0])}"><span class="nastro">RISPONDI</span></button>`).join('')}</div>` : ''}
+    ${inviato ? '' : '<button class="bottone grande" data-az="passo">Lascia correre</button>'}
   </div></div>`;
 }
+
+const BERSAGLIO = ['CON', 'CON_NP', 'CON_NF', 'CON_NN', 'DOP', 'PRI', 'ESE', 'BUS'];
 
 function finestraScelta() {
   const s = S();
@@ -303,6 +327,7 @@ function finestraScelta() {
 
 // ---------------------------------------------------------------- azioni
 function toccaCarta(c) {
+  if (devoRispondere() && !inviato && priv.risp.includes(c)) return manda({ t: 'risposta', c });
   suona('tocca');
   sel = sel === c ? '' : c;
   scelta = null;
@@ -363,6 +388,7 @@ function azione(az, v) {
   if (az === 'passo') return manda({ t: 'passo' });
   if (az === 'annulla') { scelta = null; return disegna(); }
   if (az === 'selfie') return scattaSelfie();
+  if (az === 'b' && !scelta) return manda({ t: 'gioca', c: sel, b: Number(v) });
   if (!scelta) return;
   const c = scelta.c;
   if (az === 'b') return manda({ t: 'gioca', c, b: Number(v) });

@@ -14,8 +14,8 @@ signal famiglia_toccata(g: int)
 signal suono(n: String)
 
 const SCALA := 1.4          # altezza di una miniatura
-const PASSO_LISTA := 0.68
-const PER_RIGA := 7
+const PASSO_LISTA := 0.64
+const PER_RIGA := 11
 
 var S: Dictionary = {}
 var vp: SubViewport
@@ -27,6 +27,22 @@ var basi := {}               # g -> Node3D
 var stato_vis := {}          # id -> stato mostrato (0 libero, 1 lista, 2 morto)
 var morti_n := 0
 var riordina_dopo := false     # la fila avanza solo a sparatoria finita
+var attesa_sparo := 0.0
+# freccia del turno: da chi agisce al prossimo, lungo il tavolo sopra i nomi
+var freccia: MeshInstance3D = null
+var freccia_tempo: MeshInstance3D = null
+var freccia_da := 0.0
+var freccia_giro := 0.0
+var freccia_chiave := ""
+var tempo_f := -1.0
+const FRECCIA_C := Vector3(0, 0.017, 0.6)
+const FRECCIA_R := 2.97
+# carte giocate che volano sul tavolo
+var carta_cur := {}            # {n, mat, g, b, alto (punto sopra il bersaglio), fase vola/aleggia/effetto/annullata, t, esito}
+var carta_risp := {}
+var aggiorna_dopo := false      # gli effetti della carta si vedono dopo che la carta è arrivata
+const CARTA_W := 1.1
+const SHADER_CARTA := preload("res://assets/shader/carta_volante.gdshader")         # prima della sparatoria i condannati vanno al Muro
 var tombe := {}               # id -> lapide al posto del mafioso morto
 var modello_tomba: Node3D
 const ALTEZZA_TOMBA := 0.78
@@ -36,6 +52,10 @@ var anim_cur := {}
 var sicario: Node3D
 var sic_anim: AnimationPlayer
 var sic_mitra: Node3D
+var sic_mano: Node3D
+var sic_mitra_loc := Transform3D()
+var sic_a_riposo := false
+var sic_braccia: SkeletonModifier3D = null
 var sic_pistola: Node3D
 var sic_bocca_mitra: Marker3D
 var sic_bocca_pistola: Marker3D
@@ -155,7 +175,7 @@ func _costruisci_tavolo() -> void:
 	# il Muro
 	var muro := MeshInstance3D.new()
 	var mm := BoxMesh.new()
-	mm.size = Vector3(5.4, 2.3, 0.3)
+	mm.size = Vector3(7.9, 2.3, 0.3)
 	muro.mesh = mm
 	var mt := StandardMaterial3D.new()
 	mt.albedo_texture = load("res://assets/img/tavolo/mattoni.webp")
@@ -194,7 +214,7 @@ func _costruisci_tavolo() -> void:
 	luce_guerra.position = Vector3(-0.3, 4.5, MURO_Z + 2.0)
 	luce_guerra.rotation_degrees = Vector3(-75, 0, 0)
 	luce_guerra.spot_range = 8.0
-	luce_guerra.spot_angle = 32.0
+	luce_guerra.spot_angle = 44.0
 	luce_guerra.light_color = Color(1.0, 0.25, 0.18)
 	luce_guerra.light_energy = 0.0
 	mondo.add_child(luce_guerra)
@@ -250,18 +270,23 @@ func _carica_sicario() -> void:
 			mondo.add_child(sicario)
 		return
 	sicario.scale = Vector3.ONE * SCALA * 1.15 / SIC_ALTEZZA
-	sicario.visible = false
+	# il sicario sta sempre al centro del tavolo, a riposo, con il mitra lungo il corpo
+	sicario.position = SIC_CASA
+	sicario.rotation = Vector3(0, SIC_RIPOSO_YAW, 0)
 	mondo.add_child(sicario)
 	sic_anim = _trova_tipo(sicario, "AnimationPlayer")
 	var sk: Skeleton3D = _trova_tipo(sicario, "Skeleton3D")
 	if sic_anim:
-		for n in ["raffica", "raffica_lunga", "mira"]:
+		for n in ["raffica", "raffica_lunga", "mira", "riposo"]:
 			if sic_anim.has_animation(n):
 				sic_anim.get_animation(n).loop_mode = Animation.LOOP_LINEAR
 	if sk:
 		var mano := BoneAttachment3D.new()
 		mano.bone_name = "mixamorig_RightHand"
 		sk.add_child(mano)
+		sic_mano = mano
+		sic_braccia = preload("res://scripts/braccia_giu.gd").new()
+		sk.add_child(sic_braccia)
 		# presa calcolata sulla posa «mira» (tools/converti_sicario.gd): canna verso la mano sinistra
 		var B := Basis(Vector3(-0.056839, -0.9952, -0.079665), Vector3(0.998214, -0.058117, 0.013816), Vector3(-0.018379, -0.078738, 0.996726))
 		sic_mitra = _glb("ppsh")
@@ -269,6 +294,7 @@ func _carica_sicario() -> void:
 			_schiarisci(sic_mitra)
 			sic_mitra.transform = _presa(B, Vector3(0.056065, 0.184355, 0.006689), Vector3(0.13, -0.05, 0), ARMA_X)
 			mano.add_child(sic_mitra)
+			sic_mitra_loc = sic_mitra.transform
 			sic_bocca_mitra = Marker3D.new()
 			sic_bocca_mitra.position = Vector3(-0.43, 0.03, 0)
 			sic_mitra.add_child(sic_bocca_mitra)
@@ -280,8 +306,52 @@ func _carica_sicario() -> void:
 			sic_bocca_pistola = Marker3D.new()
 			sic_bocca_pistola.position = Vector3(-0.11, 0.035, 0)
 			sic_pistola.add_child(sic_bocca_pistola)
+	_sicario_riposo(true)
 
 ## arma ingrandita di k tenendo fermo il punto dell'impugnatura nella mano
+const SIC_CASA := Vector3(0, 0, 0.55)
+const SIC_RIPOSO_YAW := 0.0
+
+## a riposo: in piedi al centro, guarda verso chi gioca, mitra in mano lungo il corpo
+func _sicario_riposo(subito := false) -> void:
+	if sicario == null:
+		return
+	if sic_mitra:
+		sic_mitra.visible = true
+	if sic_pistola:
+		sic_pistola.visible = false
+	if sic_anim:
+		sic_anim.speed_scale = 1.0
+		sic_anim.play("riposo" if sic_anim.has_animation("riposo") else "mira", 0.0 if subito else 0.4)
+	sic_a_riposo = true
+	if sic_braccia:
+		sic_braccia.set("attivo", true)
+	if subito:
+		sicario.rotation.y = SIC_RIPOSO_YAW
+		return
+	var tw := sicario.create_tween()
+	tw.tween_property(sicario, "rotation:y", SIC_RIPOSO_YAW, 0.6).set_trans(Tween.TRANS_SINE)
+
+## a riposo il mitra pende dalla mano destra, canna in giù lungo la gamba
+func _mitra_lungo_il_corpo() -> void:
+	if not sic_a_riposo or sic_mitra == null or sic_mano == null or not sicario.visible:
+		return
+	var imp := Vector3(0.13, -0.05, 0)
+	var presa := sic_mano.global_transform * (sic_mitra_loc * imp)
+	var s := sic_mitra.global_basis.get_scale().x
+	var sb := sicario.global_basis.orthonormalized()
+	var avanti := sb.z
+	var destra := -sb.x
+	if sic_braccia:
+		sic_braccia.set("avanti", avanti)
+		sic_braccia.set("destra", destra)
+	# asse X dell'arma (opposto alla canna) verso l'alto: la canna punta a terra, un po' in fuori
+	var x := (Vector3.UP * 1.0 + destra * 0.18 - avanti * 0.12).normalized()
+	var y := (avanti - x * avanti.dot(x)).normalized()
+	var z := x.cross(y)
+	var B := Basis(x, y, z).scaled(Vector3.ONE * s)
+	sic_mitra.global_transform = Transform3D(B, presa - B * imp)
+
 func _presa(B: Basis, origine: Vector3, impugnatura: Vector3, k: float) -> Transform3D:
 	var punto := origine + B * impugnatura
 	var Bk := B.scaled(Vector3.ONE * k)
@@ -399,6 +469,13 @@ func _ricostruisci() -> void:
 	coda = []
 	anim_cur = {}
 	morti_n = 0
+	freccia_chiave = ""
+	for k in [carta_cur, carta_risp]:
+		if not k.is_empty() and is_instance_valid(k["n"]):
+			k["n"].queue_free()
+	carta_cur = {}
+	carta_risp = {}
+	aggiorna_dopo = false
 	var n := int(S["n"])
 	for g in n:
 		var f := int(S["gioc"][g]["fam"])
@@ -443,6 +520,15 @@ func _ricostruisci() -> void:
 	_aggiorna(true)
 
 func _aggiorna(subito := false) -> void:
+	# la carta è ancora in volo: i suoi effetti (Lista, morti, freccia) si mostrano quando colpisce
+	if not subito and not veloce and not carta_cur.is_empty() and carta_cur["fase"] in ["vola", "aleggia"] and S.get("fase", "") != "risposta":
+		carta_cur["esito"] = "effetto"
+		aggiorna_dopo = true
+		return
+	if not subito and not veloce and not carta_risp.is_empty():
+		aggiorna_dopo = true
+		return
+	aggiorna_dopo = false
 	var lista: Array = S["lista"]
 	# morti nuovi (in ordine: prima quelli contro il Muro)
 	var nuovi_morti := []
@@ -453,15 +539,51 @@ func _aggiorna(subito := false) -> void:
 		var s := int(S["maf"][id])
 		if s != 2:
 			stato_vis[id] = s
+	# l'ordine delle morti è quello in cui sono avvenute (eventi del motore), non quello delle miniature
+	var come := {}
+	var ordine := []
+	for e in S.get("ev", []):
+		if e.get("k", "") == "morto" and nuovi_morti.has(int(e["id"])):
+			come[int(e["id"])] = str(e.get("come", "guerra"))
+			ordine.append(int(e["id"]))
 	for id in nuovi_morti:
-		var era_libero := int(stato_vis[id]) == 0
+		if not ordine.has(id):
+			ordine.append(id)
+			come[id] = "guerra" if int(stato_vis[id]) == 1 else "esecuzione"
+	nuovi_morti = ordine
+	var al_muro := []
+	for id in nuovi_morti:
 		stato_vis[id] = 2
 		if subito:
 			_metti_in_fossa(id, true)
 		else:
-			# chi muore fuori dalla Lista (Esecuzione) prende un colpo di pistola; contro il Muro, il mitra
-			coda.append({"t": "spara", "id": id, "pistola": era_libero})
+			# Esecuzione: un colpo di pistola a casa; guerra contro il Muro: il mitra
+			var pistola: bool = come[id] == "esecuzione"
+			if come[id] in ["guerra", "massacro"]:
+				al_muro.append(id)
+			coda.append({"t": "spara", "id": id, "pistola": pistola})
+	if not al_muro.is_empty() and not subito and not veloce:
+		# prima della sparatoria la fila si mostra com'era: i condannati in testa, contro il Muro
+		# (anche chi è entrato nella Lista nella stessa mossa), poi gli altri in ordine
+		var prima: Array = al_muro.duplicate()
+		for id in S["lista"]:
+			prima.append(id)
+		var serve := false
+		for i in prima.size():
+			var id: int = prima[i]
+			if anim_cur.get("id", -1) == id:
+				continue
+			if mini[id].position.distance_to(_pos_lista(i)) > 0.05:
+				serve = true
+			_muovi(id, _pos_lista(i), 0.0, false)
+		for id in mini:
+			if int(S["maf"][id]) == 0 and mini[id].position.distance_to(pos_casa[id]) > 0.05:
+				_muovi(id, pos_casa[id], _rot_casa(id), false)
+		_segni(prima.size())
+		if serve and anim_cur.is_empty():
+			attesa_sparo = 0.75
 	luce_guerra.light_energy = 0.9 * int(S["guerra"])
+	_aggiorna_freccia()
 	# prima si muore (cade e scompare), poi la fila avanza: mentre c'è una sparatoria i vivi restano fermi
 	if subito or veloce or (coda.is_empty() and anim_cur.is_empty()):
 		_riposiziona(subito)
@@ -514,7 +636,7 @@ func _scritte_famiglia(g: int, f: int, t: Transform3D, col: Color) -> void:
 	etichette.append(nome)
 	if foto.has(g):
 		var disco := _disco_foto(foto[g], col)
-		disco.transform = Transform3D(Basis(dx, Vector3.UP, -verso_c), t * Vector3(0, 0.02, 1.95))
+		disco.transform = Transform3D(Basis(dx, Vector3.UP, -verso_c), t * Vector3(0, 0.02, 2.2))
 		mondo.add_child(disco)
 		etichette.append(disco)
 
@@ -656,6 +778,11 @@ func _tomba(id: int) -> Node3D:
 
 # ---------------------------------------------------------------- sparatoria
 func _process(d: float) -> void:
+	_vola_carte(d)
+	_mitra_lungo_il_corpo()
+	if attesa_sparo > 0.0:
+		attesa_sparo -= d
+		return
 	if anim_cur.is_empty():
 		if coda.is_empty():
 			return
@@ -680,6 +807,18 @@ func _process(d: float) -> void:
 		on = int(anim_t * 24.0) % 2 == 0
 	vampa.light_energy = 1.3 if on else 0.0
 	vampa_mesh.visible = on
+	# mira vera: gira il sicario finché la canna punta sulla vittima
+	var arma: Node3D = sic_pistola if pistola else sic_mitra
+	if sicario and arma and anim_t > 0.22 and not anim_cur.has("fine_fuoco"):
+		var canna := -arma.global_basis.x
+		var da := (bocca.global_position if bocca else arma.global_position)
+		var vuole := m.position + Vector3(0, SCALA * 0.5, 0) - da
+		var corr := wrapf(atan2(vuole.x, vuole.z) - atan2(canna.x, canna.z), -PI, PI)
+		anim_cur["yaw"] = float(anim_cur.get("yaw", sicario.rotation.y)) + corr * minf(1.0, d * 10.0)
+		sicario.rotation.y = float(anim_cur["yaw"])
+	# contro il Muro il mitra sventaglia
+	if not pistola and sicario and anim_cur.has("fuoco") and not anim_cur.has("fine_fuoco"):
+		sicario.rotation.y = float(anim_cur.get("yaw", sicario.rotation.y)) + sin((anim_t - 0.32) * 9.0) * 0.14
 	if sic_anim and anim_t > 0.32 and not anim_cur.has("fuoco"):
 		anim_cur["fuoco"] = true
 		sic_anim.play("raffica", 0.12)
@@ -708,7 +847,7 @@ func _process(d: float) -> void:
 			# il morto sparisce in mezzo secondo: solo dopo la fila avanza
 			var tw := create_tween()
 			tw.tween_interval(0.15)
-			tw.tween_callback(func(): if coda.is_empty() and anim_cur.is_empty() and sicario: sicario.visible = false)
+			tw.tween_callback(func(): if coda.is_empty() and anim_cur.is_empty() and sicario: _sicario_riposo())
 			tw.tween_interval(0.4)
 			tw.tween_callback(func(): if coda.is_empty() and anim_cur.is_empty() and riordina_dopo: _riposiziona())
 
@@ -717,26 +856,34 @@ func _inizia_sparo(a: Dictionary) -> void:
 	var m: Node3D = mini[id]
 	var dove := m.position
 	var pistola: bool = a.get("pistola", false)
-	# il sicario si mette davanti alla vittima, verso il centro del tavolo
-	var dir := (Vector3(0, 0, 0.6) - dove)
+	sic_a_riposo = false
+	if sic_braccia:
+		sic_braccia.set("attivo", false)
+	if sic_mitra:
+		sic_mitra.transform = sic_mitra_loc
+	# il sicario resta al centro del tavolo: si gira verso la vittima
+	# (Muro: sventaglia il mitra; nella famiglia: prende la pistola)
+	var p := SIC_CASA
+	var dir := (p - dove)
 	dir.y = 0
 	if dir.length() < 0.2:
 		dir = Vector3(0, 0, 1)
 	dir = dir.normalized()
-	var p := dove + dir * (3.1 if pistola else 3.3)
 	if sicario:
-		sicario.visible = true
-		sicario.position = p
-		# guarda verso la vittima (il modello guarda verso +Z); il mitra punta un po' a destra del davanti
 		var verso := dove - p
-		sicario.rotation = Vector3(0, atan2(verso.x, verso.z) - SIC_YAW, 0)
+		var yaw := atan2(verso.x, verso.z) - SIC_YAW
+		# la rotazione più corta
+		yaw = sicario.rotation.y + wrapf(yaw - sicario.rotation.y, -PI, PI)
+		a["yaw"] = yaw
+		var tw := sicario.create_tween()
+		tw.tween_property(sicario, "rotation:y", yaw, 0.3).set_trans(Tween.TRANS_SINE)
 		if sic_mitra:
 			sic_mitra.visible = not pistola
 		if sic_pistola:
 			sic_pistola.visible = pistola
 		if sic_anim:
 			sic_anim.speed_scale = 1.0
-			sic_anim.play("mira", 0.0)
+			sic_anim.play("mira", 0.25)
 	# la vittima guarda il sicario
 	m.look_at(Vector3(p.x, m.position.y, p.z), Vector3.UP)
 	m.rotate_object_local(Vector3.UP, PI)
@@ -746,8 +893,275 @@ func _inizia_sparo(a: Dictionary) -> void:
 		vampa_mesh.position = b
 		suono.emit("raffica")
 
+## angolo (attorno al centro dei posti) di una famiglia
+func _angolo_famiglia(g: int) -> float:
+	var p := _posto_famiglia(g, int(S["n"])).origin
+	return atan2(-(p.z - FRECCIA_C.z), p.x)
+
+func _aggiorna_freccia() -> void:
+	if S.is_empty() or mondo == null:
+		return
+	if freccia == null:
+		freccia = MeshInstance3D.new()
+		var mf := StandardMaterial3D.new()
+		mf.albedo_color = Color("f0d38a")
+		mf.emission_enabled = true
+		mf.emission = Color("c9a24e")
+		mf.emission_energy_multiplier = 0.35
+		mf.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mf.cull_mode = BaseMaterial3D.CULL_DISABLED
+		freccia.material_override = mf
+		mondo.add_child(freccia)
+		freccia_tempo = MeshInstance3D.new()
+		var mt := StandardMaterial3D.new()
+		mt.albedo_color = Color(0.9, 0.18, 0.12)
+		mt.emission_enabled = true
+		mt.emission = Color(0.8, 0.1, 0.05)
+		mt.emission_energy_multiplier = 0.5
+		mt.cull_mode = BaseMaterial3D.CULL_DISABLED
+		freccia_tempo.material_override = mt
+		freccia_tempo.position.y = 0.004
+		mondo.add_child(freccia_tempo)
+	var a := int(S["turno"])
+	if S["fase"] == "fine" or a < 0:
+		freccia.visible = false
+		freccia_tempo.visible = false
+		return
+	var b := Regole._successivo(S, a)
+	var chiave := "%d>%d/%d" % [a, b, int(S["n"])]
+	if chiave == freccia_chiave:
+		return
+	var nuova := freccia_chiave != ""
+	freccia_chiave = chiave
+	if b == a:
+		freccia.visible = false
+		freccia_tempo.visible = false
+		return
+	var a0 := _angolo_famiglia(a)
+	var a1 := _angolo_famiglia(b)
+	var dd := fposmod(a1 - a0, TAU)
+	if int(S["n"]) == 2:
+		dd = wrapf(a1 - a0, -PI, PI)
+	# un po' di margine: la freccia parte dal nome di chi agisce e arriva al nome del prossimo
+	var marg := 0.55 / FRECCIA_R
+	freccia_da = a0 + signf(dd) * marg
+	freccia_giro = dd - signf(dd) * marg * 2.0
+	freccia.mesh = _nastro(freccia_da, freccia_giro, 0.16, true)
+	freccia.visible = true
+	_disegna_tempo()
+	if nuova:
+		var mf: StandardMaterial3D = freccia.material_override
+		mf.albedo_color.a = 0.0
+		var tw := freccia.create_tween()
+		tw.tween_property(mf, "albedo_color:a", 1.0, 0.45)
+
+## nastro piatto ad arco sul tavolo (da un angolo, per un giro), con la punta in fondo
+func _nastro(da: float, giro: float, larg: float, punta: bool) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var lungo := absf(giro) * FRECCIA_R
+	var lp := minf(0.42, lungo * 0.4) if punta else 0.0
+	var giro_corpo := giro - signf(giro) * (lp / FRECCIA_R)
+	var n := maxi(4, int(absf(giro_corpo) * 24.0))
+	var punto := func(a: float, r: float) -> Vector3:
+		return FRECCIA_C + Vector3(cos(a) * r, 0, -sin(a) * r)
+	for i in n:
+		var t0 := da + giro_corpo * float(i) / n
+		var t1 := da + giro_corpo * float(i + 1) / n
+		var p0: Vector3 = punto.call(t0, FRECCIA_R - larg / 2)
+		var p1: Vector3 = punto.call(t0, FRECCIA_R + larg / 2)
+		var p2: Vector3 = punto.call(t1, FRECCIA_R - larg / 2)
+		var p3: Vector3 = punto.call(t1, FRECCIA_R + larg / 2)
+		st.set_normal(Vector3.UP)
+		st.add_vertex(p0); st.add_vertex(p1); st.add_vertex(p2)
+		st.add_vertex(p2); st.add_vertex(p1); st.add_vertex(p3)
+	if punta and lp > 0.0:
+		var tb := da + giro_corpo
+		var te := da + giro
+		st.set_normal(Vector3.UP)
+		st.add_vertex(punto.call(tb, FRECCIA_R - larg * 1.9))
+		st.add_vertex(punto.call(tb, FRECCIA_R + larg * 1.9))
+		st.add_vertex(punto.call(te, FRECCIA_R))
+	return st.commit()
+
+## il tempo per rispondere: un nastro rosso che corre lungo la freccia verso il prossimo
+func tempo_freccia(f: float) -> void:
+	if absf(f - tempo_f) < 0.004 and (f < 0.0) == (tempo_f < 0.0):
+		return
+	tempo_f = f
+	_disegna_tempo()
+
+func _disegna_tempo() -> void:
+	if freccia_tempo == null:
+		return
+	if tempo_f < 0.0 or not freccia.visible:
+		freccia_tempo.visible = false
+		return
+	var fatto := 1.0 - tempo_f
+	if fatto < 0.01:
+		freccia_tempo.visible = false
+		return
+	var lp := minf(0.42, absf(freccia_giro) * FRECCIA_R * 0.4) / FRECCIA_R
+	var corpo := freccia_giro - signf(freccia_giro) * lp
+	freccia_tempo.mesh = _nastro(freccia_da, corpo * fatto, 0.09, false)
+	freccia_tempo.visible = true
+
 func occupato() -> bool:
-	return not coda.is_empty() or not anim_cur.is_empty() or riordina_dopo
+	return not coda.is_empty() or not anim_cur.is_empty() or riordina_dopo or attesa_sparo > 0.0 or carta_in_moto()
+
+## la carta in volo fa aspettare tutti, tranne quando aleggia aspettando le risposte
+func carta_in_moto() -> bool:
+	if not carta_risp.is_empty():
+		return true
+	if carta_cur.is_empty():
+		return false
+	return carta_cur["fase"] != "aleggia" or carta_cur.get("esito", "") != ""
+
+# ---------------------------------------------------------------- carte in volo
+func _nodo_carta(tex: Texture2D) -> Dictionary:
+	var n := MeshInstance3D.new()
+	var q := QuadMesh.new()
+	q.size = Vector2(CARTA_W, CARTA_W * 1.41)
+	n.mesh = q
+	var mt := ShaderMaterial.new()
+	mt.shader = SHADER_CARTA
+	mt.set_shader_parameter("tex", tex)
+	n.material_override = mt
+	n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	mondo.add_child(n)
+	return {"n": n, "mat": mt}
+
+## punto d'uscita: sotto l'area della famiglia (dal bordo verso il centro del tavolo), stesa sul panno
+func _uscita(g: int) -> Vector3:
+	if basi.has(g):
+		return basi[g].transform * Vector3(0, 0.03, 0.9)
+	return Vector3(0, 0.03, 2.0)
+
+func _sopra(g: int, b: int) -> Vector3:
+	if b >= 0 and b != g and basi.has(b):
+		return basi[b].position + Vector3(0, 2.7, 0)
+	# carte senza bersaglio: sopra la Lista nera
+	return Vector3(-0.3, 2.3, MURO_Z + 1.4)
+
+## una carta giocata esce da sotto l'area di chi la gioca e vola sopra il bersaglio
+func lancia_carta(g: int, c: String, b: int, tex: Texture2D) -> void:
+	if mondo == null or veloce:
+		return
+	_chiudi_carte()
+	var k := _nodo_carta(tex)
+	var n: MeshInstance3D = k["n"]
+	var p0 := _uscita(g)
+	n.position = p0
+	var verso: float = basi[g].basis.get_euler().y if basi.has(g) else 0.0
+	n.rotation = Vector3(-PI / 2, verso, 0)
+	n.scale = Vector3.ONE * 0.6
+	var alto := _sopra(g, b)
+	carta_cur = {"n": n, "mat": k["mat"], "g": g, "b": b, "c": c, "alto": alto, "fase": "vola", "t": 0.0, "esito": "", "giro": verso}
+	var tw := n.create_tween()
+	tw.tween_property(n, "position", p0 + Vector3(0, 0.7, 0), 0.35).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	tw.parallel().tween_property(n, "scale", Vector3.ONE, 0.35)
+	tw.parallel().tween_property(n, "rotation:x", -0.35, 0.35)
+	tw.tween_property(n, "position", alto, 0.85).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	tw.parallel().tween_property(n, "rotation:x", 0.0, 0.85)
+	tw.tween_callback(func():
+		if not carta_cur.is_empty() and carta_cur["n"] == n:
+			carta_cur["fase"] = "aleggia"
+			carta_cur["t"] = 0.0)
+
+## risposta: la carta di chi risponde vola contro quella in aria, che si dissolve
+func rispondi_carta(g: int, c: String, tex: Texture2D) -> void:
+	if mondo == null or veloce:
+		return
+	if carta_cur.is_empty() or carta_cur["fase"] == "annullata":
+		return
+	var k := _nodo_carta(tex)
+	var n: MeshInstance3D = k["n"]
+	var p0 := _uscita(g)
+	n.position = p0
+	n.rotation = Vector3(-PI / 2, basi[g].basis.get_euler().y if basi.has(g) else 0.0, 0)
+	n.scale = Vector3.ONE * 0.6
+	carta_risp = k
+	var vecchia: Dictionary = carta_cur
+	vecchia["fase"] = "annullata"
+	var alto: Vector3 = vecchia["alto"]
+	# davanti alla carta in aria, un po' verso la camera
+	var verso_cam := (cam.global_position - alto) if cam else Vector3(0, 0, 1)
+	verso_cam.y = 0
+	var davanti := alto + verso_cam.normalized() * 0.35 + Vector3(0, 0.1, 0)
+	var tw := n.create_tween()
+	tw.tween_property(n, "position", p0 + Vector3(0, 0.7, 0), 0.3).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	tw.parallel().tween_property(n, "scale", Vector3.ONE * 1.05, 0.3)
+	tw.parallel().tween_property(n, "rotation:x", -0.3, 0.3)
+	tw.tween_property(n, "position", davanti, 0.6).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_IN)
+	tw.parallel().tween_property(n, "rotation", Vector3(0, atan2(verso_cam.x, verso_cam.z), 0), 0.6)
+	# colpo: lampo, la carta annullata brucia e si dissolve
+	tw.tween_callback(func():
+		var vm: ShaderMaterial = vecchia["mat"]
+		var tv: Tween = (vecchia["n"] as Node).create_tween()
+		tv.tween_method(func(x: float): vm.set_shader_parameter("dissolve", x), 0.0, 1.05, 1.0)
+		tv.tween_callback(func():
+			vecchia["n"].queue_free()
+			if carta_cur == vecchia:
+				carta_cur = {}))
+	tw.tween_method(func(x: float): k["mat"].set_shader_parameter("lampo", x), 0.6, 0.0, 0.5)
+	tw.parallel().tween_property(n, "rotation:y", n.rotation.y + TAU, 1.0).as_relative().set_trans(Tween.TRANS_SINE)
+	tw.tween_interval(0.5)
+	# poi anche la risposta ha fatto il suo lavoro: si dissolve, e si vedono gli effetti
+	tw.tween_method(func(x: float): k["mat"].set_shader_parameter("dissolve", x), 0.0, 1.05, 0.7)
+	tw.tween_callback(func():
+		n.queue_free()
+		if carta_risp == k:
+			carta_risp = {}
+		if aggiorna_dopo:
+			_aggiorna())
+
+func _vola_carte(d: float) -> void:
+	if carta_cur.is_empty() or carta_cur["fase"] != "aleggia":
+		return
+	var n: MeshInstance3D = carta_cur["n"]
+	carta_cur["t"] = float(carta_cur["t"]) + d
+	var t := float(carta_cur["t"])
+	# volteggia sopra i gangster ruotando lentamente
+	n.rotation.y = float(carta_cur["giro"]) + t * 0.9
+	n.rotation.z = sin(t * 1.3) * 0.08
+	n.position = carta_cur["alto"] + Vector3(cos(t * 0.8) * 0.12, sin(t * 2.0) * 0.08, sin(t * 0.8) * 0.12)
+	if carta_cur["esito"] == "effetto" and t > 0.35:
+		_effetto_carta()
+
+## nessuno ha risposto: la carta cala sul bersaglio (o sulla Lista) con un lampo d'oro e svanisce
+func _effetto_carta() -> void:
+	var k: Dictionary = carta_cur
+	k["fase"] = "effetto"
+	var n: MeshInstance3D = k["n"]
+	var mt: ShaderMaterial = k["mat"]
+	var giu: Vector3 = (basi[int(k["b"])].position if int(k["b"]) >= 0 and int(k["b"]) != int(k["g"]) and basi.has(int(k["b"])) else Vector3(-0.3, 0, MURO_Z + 1.0)) + Vector3(0, 0.25, 0)
+	mt.set_shader_parameter("bordo", Color(1.0, 0.82, 0.35))
+	var tw := n.create_tween()
+	tw.tween_method(func(x: float): mt.set_shader_parameter("lampo", x), 0.0, 0.45, 0.2)
+	tw.tween_property(n, "position", giu, 0.45).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.parallel().tween_property(n, "rotation:x", -PI / 2, 0.45)
+	tw.parallel().tween_property(n, "scale", Vector3.ONE * 0.55, 0.45)
+	tw.tween_callback(func():
+		if aggiorna_dopo:
+			carta_cur = {}
+			_aggiorna()
+			carta_cur = k)
+	tw.tween_method(func(x: float): mt.set_shader_parameter("dissolve", x), 0.0, 1.05, 0.5)
+	tw.parallel().tween_method(func(x: float): mt.set_shader_parameter("lampo", x), 0.45, 0.0, 0.5)
+	tw.tween_callback(func():
+		n.queue_free()
+		if carta_cur == k:
+			carta_cur = {})
+
+## chiude subito le carte rimaste in aria (nuova carta, ricostruzione del tavolo)
+func _chiudi_carte() -> void:
+	for k in [carta_cur, carta_risp]:
+		if not k.is_empty() and is_instance_valid(k["n"]):
+			k["n"].queue_free()
+	carta_cur = {}
+	carta_risp = {}
+	if aggiorna_dopo:
+		_aggiorna()
 
 func evidenzia_famiglie(gs: Array) -> void:
 	for g in anelli:

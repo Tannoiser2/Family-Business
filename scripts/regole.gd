@@ -129,6 +129,14 @@ static func attore(S: Dictionary) -> int:
 		return int(p["chi"][int(p["k"])])
 	return int(S["turno"])
 
+## finestra di risposta: può rispondere chiunque abbia una carta che ferma quella giocata
+## (non solo chi è di turno nell'ordine di priorità); vince chi risponde per primo
+static func puo_rispondere(S: Dictionary, g: int) -> bool:
+	if S["fase"] != "risposta" or g < 0 or g >= int(S["n"]):
+		return false
+	var p: Dictionary = S["pend"]
+	return p["chi"].has(g) and not p.get("passati", []).has(g)
+
 # ---------------------------------------------------------------- diario ed eventi
 static func _reg(S: Dictionary, t: String) -> void:
 	S["reg"].append(t)
@@ -400,7 +408,14 @@ static func applica(S: Dictionary, m: Dictionary) -> bool:
 	if S["fase"] == "fine":
 		return false
 	var g := int(m.get("g", -1))
-	if g != attore(S):
+	var t: String = m.get("t", "")
+	if S["fase"] == "risposta" and t in ["risposta", "passo"]:
+		if not puo_rispondere(S, g):
+			return false
+	elif t == "scade":
+		if S["fase"] != "risposta":
+			return false
+	elif g != attore(S):
 		return false
 	S["ev"] = []
 	match m.get("t", ""):
@@ -433,12 +448,19 @@ static func applica(S: Dictionary, m: Dictionary) -> bool:
 				_fine_turno(S, -1)
 			else:
 				S["fase"] = "risposta"
-				S["pend"] = {"m": m.duplicate(true), "chi": chi, "k": 0}
+				S["pend"] = {"m": m.duplicate(true), "chi": chi, "k": 0, "passati": [], "id": int(S["mosse"]) + 1}
 		"passo":
 			if S["fase"] != "risposta":
 				return false
 			var p: Dictionary = S["pend"]
-			p["k"] = int(p["k"]) + 1
+			if not p.has("passati"):
+				p["passati"] = []
+			p["passati"].append(g)
+			p["k"] = p["chi"].size()
+			for i in p["chi"].size():
+				if not p["passati"].has(p["chi"][i]):
+					p["k"] = i
+					break
 			if int(p["k"]) >= p["chi"].size():
 				var mm: Dictionary = p["m"]
 				S["fase"] = "turno"
@@ -461,6 +483,12 @@ static func applica(S: Dictionary, m: Dictionary) -> bool:
 			_risolvi(S, mm, c, g)
 			_pesca(S, g, MANO)
 			_fine_turno(S, g)
+		"scade":
+			# tempo scaduto: nessuno ha risposto, la carta ha effetto
+			var mm: Dictionary = S["pend"]["m"]
+			S["fase"] = "turno"
+			_risolvi(S, mm, "", -1)
+			_fine_turno(S, -1)
 		_:
 			return false
 	S["mosse"] = int(S["mosse"]) + 1
@@ -661,5 +689,5 @@ static func pubblico(S: Dictionary) -> Dictionary:
 		g["mano"] = []
 	if P["fase"] == "risposta":
 		# chi può rispondere resta segreto
-		P["pend"] = {"m": S["pend"]["m"]}
+		P["pend"] = {"m": S["pend"]["m"], "id": int(S["pend"].get("id", 0))}
 	return P
