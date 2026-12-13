@@ -51,6 +51,8 @@ func _process(_d):
 		return false
 	main.t3d.coda = []
 	main.t3d.anim_cur = {}
+	if main.t3d.riordina_dopo:
+		main.t3d._riposiziona()
 	if main._io_decido():
 		main._consiglio()
 		var m = main.consiglio_m

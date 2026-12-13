@@ -73,3 +73,8 @@ b { font-family: 'BarlowB'; font-weight: normal; }
   .mano { grid-template-columns: repeat(6, 1fr); }
   .riga-lista, .riga-fam { max-height: 36px; }
 }
+
+.riga-selfie { display: flex; align-items: center; gap: 10px; }
+.selfie { width: 64px; height: 64px; min-width: 64px; border-radius: 50%; object-fit: cover; border: 3px solid var(--oro); }
+.selfie.vuoto { display: flex; align-items: center; justify-content: center; color: var(--grigio); background: var(--pannello); font-size: 14px; }
+.piccolo-selfie { width: 34px; height: 34px; min-width: 34px; border-width: 2px; cursor: pointer; }

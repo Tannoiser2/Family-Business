@@ -429,19 +429,7 @@ func _ricostruisci() -> void:
 		anello.visible = false
 		base.add_child(anello)
 		anelli[g] = anello
-		var et := Label3D.new()
-		et.text = "%s\n%s" % [S["gioc"][g]["nome"], Dati.FAMIGLIE[f]["nome"]]
-		et.font = load("res://assets/font/BarlowSemiCondensed-Bold.ttf")
-		et.font_size = 48
-		et.pixel_size = 0.0045
-		et.modulate = col.lightened(0.35)
-		et.outline_size = 8
-		et.outline_modulate = Color(0, 0, 0, 0.85)
-		et.rotation_degrees = Vector3(-90, 0, 0)
-		et.position = t * Vector3(0, 0.03, 1.35)
-		mondo.add_child(et)
-		et.set_meta("famiglia", g)
-		etichette.append(et)
+		_scritte_famiglia(g, f, t, col)
 		for k in 9:
 			var id := f * 9 + k
 			var loc := Vector3(-0.7 + (k % 3) * 0.7, 0.02, -0.68 + (k / 3) * 0.6)
@@ -493,6 +481,90 @@ func _riposiziona(subito := false) -> void:
 		else:
 			_muovi(id, pos_casa[id], _rot_casa(id), subito)
 	_segni(lista.size())
+
+## il nome della gang sul bordo esterno dell'area, lettera per lettera lungo la curva del tavolo;
+## il nome del giocatore davanti all'area, parallelo al lato; il selfie (se c'è) in un cerchio davanti.
+## Tutto steso sul tavolo e leggibile da chi siede da quella parte (in alto = verso il centro).
+func _scritte_famiglia(g: int, f: int, t: Transform3D, col: Color) -> void:
+	var font_gang: Font = load("res://assets/font/Limelight-Regular.ttf")
+	var testo: String = str(Dati.FAMIGLIE[f]["nome"]).to_upper()
+	var p := t.origin
+	var raggio := minf(Vector2(p.x, p.z).length() + 1.32, RAGGIO - 0.32)
+	var th0 := atan2(-p.z, p.x)
+	var passo_l := 0.27
+	var dth := passo_l / raggio
+	var n := testo.length()
+	for k in n:
+		var c := testo[k]
+		if c == " ":
+			continue
+		var th := th0 + (float(k) - (n - 1) / 2.0) * dth
+		var l := _lettera_piatta(c, font_gang, 0.0052, 64, col.lightened(0.3))
+		var dentro := Vector3(-cos(th), 0, sin(th))          # verso il centro del tavolo
+		var destra := Vector3(-sin(th), 0, -cos(th))         # verso di lettura per chi siede fuori
+		l.transform = Transform3D(Basis(destra, dentro, Vector3.UP), Vector3(cos(th) * raggio, 0.012, -sin(th) * raggio))
+		mondo.add_child(l)
+		etichette.append(l)
+	# nome del giocatore davanti all'area, parallelo al lato del quadrato
+	var verso_c := t.basis.z.normalized()                    # la base guarda il centro con +Z
+	var dx := verso_c.cross(Vector3.UP)
+	var nome := _lettera_piatta(str(S["gioc"][g]["nome"]), load("res://assets/font/BarlowSemiCondensed-Bold.ttf"), 0.0055, 64, AVORIO_3D)
+	nome.transform = Transform3D(Basis(dx, verso_c, Vector3.UP), t * Vector3(0, 0.012, 1.18))
+	mondo.add_child(nome)
+	etichette.append(nome)
+	if foto.has(g):
+		var disco := _disco_foto(foto[g], col)
+		disco.transform = Transform3D(Basis(dx, Vector3.UP, -verso_c), t * Vector3(0, 0.02, 1.95))
+		mondo.add_child(disco)
+		etichette.append(disco)
+
+const AVORIO_3D := Color(0.95, 0.92, 0.84)
+
+func _lettera_piatta(testo: String, fnt: Font, px: float, dim: int, col: Color) -> Label3D:
+	var l := Label3D.new()
+	l.text = testo
+	l.font = fnt
+	l.font_size = dim
+	l.pixel_size = px
+	l.modulate = col
+	l.outline_size = 10
+	l.outline_modulate = Color(0, 0, 0, 0.85)
+	return l
+
+var foto := {}   # g -> Texture2D (selfie dal telefono)
+
+## selfie in un cerchio con il bordo del colore della famiglia, steso davanti all'area
+func _disco_foto(tex: Texture2D, col: Color) -> Node3D:
+	var n := Node3D.new()
+	var bordo := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = 0.5
+	cm.bottom_radius = 0.5
+	cm.height = 0.03
+	cm.radial_segments = 48
+	bordo.mesh = cm
+	bordo.material_override = _mat(col, 0.5)
+	bordo.position.z = 0.0
+	n.add_child(bordo)
+	var viso := MeshInstance3D.new()
+	var q := QuadMesh.new()
+	q.size = Vector2(0.88, 0.88)
+	viso.mesh = q
+	var mt := StandardMaterial3D.new()
+	mt.albedo_texture = tex
+	mt.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+	mt.roughness = 0.9
+	viso.material_override = mt
+	# il quad guarda +Z: lo stendo verso l'alto (la cima della foto verso il centro del tavolo)
+	viso.rotation_degrees = Vector3(-90, 0, 0)
+	viso.position = Vector3(0, 0.017, 0)
+	n.add_child(viso)
+	return n
+
+func imposta_foto(g: int, tex: Texture2D) -> void:
+	foto[g] = tex
+	if not S.is_empty():
+		_ricostruisci()
 
 func _rot_casa(id: int) -> float:
 	var g := Regole.padrone(S, id)

@@ -432,6 +432,11 @@ func _nuova_partita() -> void:
 		S["gioc"][i]["slot"] = i
 	tutorial = -1
 	storia = []
+	t3d.foto = {}
+	for g in int(S["n"]):
+		var tf := _foto_di(g)
+		if tf:
+			t3d.foto[g] = tf
 	_inizia_schermo_partita()
 
 func _inizia_schermo_partita() -> void:
@@ -570,7 +575,12 @@ func _posti_sala() -> Array:
 	return l
 
 func _atto_rete(slot: int, k: String, v: String) -> void:
-	if ospite or S.is_empty() or k != "m":
+	if ospite:
+		return
+	if k == "foto":
+		_ricevi_foto(slot, v)
+		return
+	if S.is_empty() or k != "m":
 		return
 	var m = JSON.parse_string(v)
 	if not m is Dictionary:
@@ -585,6 +595,42 @@ func _atto_rete(slot: int, k: String, v: String) -> void:
 	m["g"] = g
 	if not _esegui(m):
 		_pubblica()
+
+## selfie dal telefono: ritaglio tondo, poi sul tavolo 3D davanti all'area della famiglia e nel pannello
+var foto_slot := {}
+
+func _ricevi_foto(slot: int, v: String) -> void:
+	var b64 := v.get_slice(",", 1) if v.begins_with("data:") else v
+	var raw := Marshalls.base64_to_raw(b64)
+	var img := Image.new()
+	if img.load_jpg_from_buffer(raw) != OK and img.load_png_from_buffer(raw) != OK:
+		return
+	var tex := _tex_tonda(img)
+	foto_slot[slot] = tex
+	if not S.is_empty():
+		for g in int(S["n"]):
+			if int(S["gioc"][g].get("slot", -1)) == slot:
+				t3d.imposta_foto(g, tex)
+	sporco = true
+
+func _tex_tonda(img: Image) -> ImageTexture:
+	img = img.duplicate()
+	if img.is_compressed():
+		img.decompress()
+	var lato := mini(img.get_width(), img.get_height())
+	img = img.get_region(Rect2i((img.get_width() - lato) / 2, (img.get_height() - lato) / 2, lato, lato))
+	img.resize(160, 160, Image.INTERPOLATE_BILINEAR)
+	img.convert(Image.FORMAT_RGBA8)
+	for y in 160:
+		for x in 160:
+			if Vector2(x - 79.5, y - 79.5).length() > 79.5:
+				img.set_pixel(x, y, Color(0, 0, 0, 0))
+	return ImageTexture.create_from_image(img)
+
+func _foto_di(g: int) -> Texture2D:
+	if S.is_empty():
+		return null
+	return foto_slot.get(int(S["gioc"][g].get("slot", -1)), null) if S["gioc"][g]["tipo"] in ["telefono", "casa"] else null
 
 func _ricevi_gioco(d: String) -> void:
 	var j = JSON.parse_string(d)
@@ -1421,8 +1467,9 @@ func _pannello_famiglia(g: int, x: float, y: float, w: float, h: float) -> void:
 	# ritratto del boss della famiglia (l'ultimo della famiglia: il capo)
 	var rt := minf(h - 16, 74.0) if not compatto else h - 16
 	var boss: Texture2D = t2d.tex_mafioso(f * 9 + 8)
-	var ri := _img(p, boss, 8, 8, rt * 0.71, rt, Color.WHITE if gi["vivo"] else Color(0.35, 0.3, 0.3))
-	ri.stretch_mode = TextureRect.STRETCH_SCALE
+	var selfie := _foto_di(g)
+	var ri := _img(p, selfie if selfie else boss, 8, 8, rt * 0.71, rt, Color.WHITE if gi["vivo"] else Color(0.35, 0.3, 0.3))
+	ri.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED if selfie else TextureRect.STRETCH_SCALE
 	var tx := 8 + rt * 0.71 + 8
 	var tw := w - tx - 8
 	_lab(p, tx, 4, tw, gi["nome"], 22, AVORIO, font_m)
@@ -1908,6 +1955,10 @@ func _prova(cosa: String) -> void:
 					t3d.bersaglio = Vector3(float(cc[3]), 0, float(cc[4]))
 				t3d._camera()
 				da_adattare = false
+			if par.has("selfie"):
+				for g in int(par["selfie"]):
+					var im: Image = t2d.tex_mafioso(int(S["gioc"][g]["fam"]) * 9 + 8).get_image()
+					t3d.imposta_foto(g, _tex_tonda(im))
 			if par.has("avanti"):
 				nreg_visti = int(S.get("nreg", 0)) - 2
 				_aggiorna_ultimo()

@@ -59,6 +59,7 @@ let scelta = null;     // {c, k:'b'|'x'|'y'|'ordine'|'famiglie', ...}
 let inviato = false;
 let stacca = [];
 let vista = '';
+let selfie = carica('fb_selfie');
 
 function carica(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }
 function salva(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* ok */ } }
@@ -79,6 +80,7 @@ function disegnaIngresso() {
         return `<button class="colore ${i === posto ? 'scelto' : ''}" data-g="${i}" ${p?.preso && i !== posto ? 'disabled' : ''}><div class="disco" style="background:${f ? f.col : '#c9a24e'}"></div>${f ? esc(f.nome) : 'Posto ' + (i + 1)}</button>`;
       }).join('')}
     </div>
+    <div class="riga-selfie">${selfie ? `<img class="selfie" src="${selfie}" alt="">` : '<div class="selfie vuoto">foto</div>'}<button id="foto" class="bottone">${selfie ? 'Rifai il selfie' : 'Selfie (facoltativo)'}</button></div>
     <input id="nome" class="campo" maxlength="14" placeholder="Il tuo nome" value="${esc(nome)}" autocomplete="off">
     <input id="codice" class="campo" maxlength="4" placeholder="CODICE" value="${esc(codice)}" autocomplete="off" autocapitalize="characters" style="letter-spacing:8px">
     <button id="entra" class="bottone rosso grande">ENTRA</button>
@@ -89,6 +91,38 @@ function disegnaIngresso() {
   document.getElementById('nome').addEventListener('input', (e) => { nome = e.target.value; });
   document.getElementById('codice').addEventListener('input', (e) => { codice = e.target.value.toUpperCase(); });
   document.getElementById('entra').addEventListener('click', entra);
+  document.getElementById('foto').addEventListener('click', scattaSelfie);
+}
+
+// selfie: la faccia del boss sul tavolo della TV (un cerchio davanti all'area della famiglia)
+function scattaSelfie() {
+  const inp = document.createElement('input');
+  inp.type = 'file';
+  inp.accept = 'image/*';
+  inp.setAttribute('capture', 'user');
+  inp.onchange = () => {
+    const f = inp.files && inp.files[0];
+    if (!f) return;
+    const img = new Image();
+    img.onload = () => {
+      const c = document.createElement('canvas');
+      c.width = 192; c.height = 192;
+      const lato = Math.min(img.width, img.height);
+      c.getContext('2d').drawImage(img, (img.width - lato) / 2, (img.height - lato) / 2, lato, lato, 0, 0, 192, 192);
+      selfie = c.toDataURL('image/jpeg', 0.82);
+      salva('fb_selfie', selfie);
+      URL.revokeObjectURL(img.src);
+      mandaSelfie();
+      if (!entrato) disegnaIngresso(); else disegna();
+    };
+    img.src = URL.createObjectURL(f);
+  };
+  inp.click();
+}
+
+function mandaSelfie() {
+  if (!selfie || !rete || !entrato || posto < 0) return;
+  rete.push(`${RADICE}/${codice}/acts`, { s: posto, k: 'foto', v: selfie }).catch(() => {});
 }
 
 async function entra() {
@@ -109,6 +143,7 @@ async function entra() {
     await rete.set(`${RADICE}/${codice}/seats/${posto}`, { uid: rete.uid, name: nome });
     rete.set(`${RADICE}/${codice}/members/${rete.uid}`, true).catch(() => {});
     entrato = true;
+    mandaSelfie();
     for (const f of stacca) f();
     stacca = [rete.on(`${RADICE}/${codice}/game`, (v) => { if (v && v.d) ricevi(v.d); })];
     disegna();
@@ -183,7 +218,7 @@ function disegna() {
   const famiglie = s.gioc.map((x, i) => `<span class="fam ${i === s.turno ? 'turno' : ''} ${x.vivo ? '' : 'morta'}" style="border-color:${colG(i)}">${esc(x.nome)} <b>${x.vivo ? vivi(i) : 'fuori'}</b>${inLista(i) ? ` <i>(${inLista(i)} in lista)</i>` : ''}</span>`).join('');
   app.innerHTML = `
   <div class="testa" style="border-color:${f >= 0 ? FAM[f].col : '#c9a24e'}">
-    <div class="chi"><span class="pallino" style="background:${f >= 0 ? FAM[f].col : '#c9a24e'}"></span>${esc(nome)}<small>${f >= 0 ? esc(FAM[f].nome) : ''}</small></div>
+    <div class="chi">${selfie ? `<img class="selfie piccolo-selfie" src="${selfie}" alt="" data-az="selfie">` : `<span class="pallino" style="background:${f >= 0 ? FAM[f].col : '#c9a24e'}"></span>`}${esc(nome)}<small>${f >= 0 ? esc(FAM[f].nome) : ''}</small></div>
     <div class="stato ${toccaAMe() || devoRispondere() ? 'mio' : ''}">${stato} ${guerra}</div>
   </div>
   <div class="riga-lista"><span class="et">LISTA NERA</span>${lista || '<span class="vuota">vuota</span>'}</div>
@@ -327,6 +362,7 @@ function azione(az, v) {
   if (az === 'risp') return manda({ t: 'risposta', c: v });
   if (az === 'passo') return manda({ t: 'passo' });
   if (az === 'annulla') { scelta = null; return disegna(); }
+  if (az === 'selfie') return scattaSelfie();
   if (!scelta) return;
   const c = scelta.c;
   if (az === 'b') return manda({ t: 'gioca', c, b: Number(v) });
